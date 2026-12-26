@@ -149,6 +149,7 @@
     if (editor.isOpen()) editor.render(); // the list is hidden and is brought up to date when the editor closes
     if (!editor.isOpen()) { renderSidebar(); renderTable(); renderInspector(); }
     renderStatus(); syncCommands();
+    live.follow();
   }
   function renderSidebar() {
     const all = objList();
@@ -370,6 +371,12 @@
     objects: () => state.objects, change, toast: (...a) => toast(...a), dialog: (...a) => dialog(...a),
     rename: (h, name) => renameObjects([[h, name]]),
     closed: () => { update(); if (state.focusHash !== null) scrollToHash(state.focusHash); $('#tablewrap').focus(); }
+  });
+
+  // the connection to a K2000: update() tells it about every change, also about undo and redo
+  const live = window.createLivePanel($('#livebar'), {
+    program: () => editor.isOpen() ? state.objects.get(editor.hash()) || null : null,
+    objects: () => state.objects, toast: (...a) => toast(...a), dialog: (...a) => dialog(...a)
   });
 
   // ------------------------------------------------------------------ dialogs
@@ -694,6 +701,8 @@
     editProgram: {
       enabled: () => selected().length === 1 && selected()[0] instanceof K.KProgram, run: () => { stopAudio(); if (editor.open(selected()[0].hash)) update(); }
     },
+    live: { enabled: () => editor.isOpen(), run: () => live.toggle() },
+    midiSettings: { enabled: () => editor.isOpen(), run: () => live.settings() },
     closeEditor: { enabled: () => editor.isOpen(), run: () => editor.close() },
     newProgram: {
       enabled: () => true, run: () => {
@@ -744,6 +753,7 @@
         <dt>Import</dt><dd style="text-align:left">Add WAV, AIFF or IFF audio as samples, or add the objects of other Kurzweil files. Numbering follows the Fill Mode.</dd>
         <dt>Edit Program</dt><dd style="text-align:left">Double-click a K2000 program. Drag a slider, or type a value and press Return. The arrow keys change a value step by step, with Shift by 10. Press Escape to go back.</dd>
         <dt>New Program</dt><dd style="text-align:left">Makes a program with one layer that plays keymap 1, and opens it.</dd>
+        <dt>Hear on K2000</dt><dd style="text-align:left">While you edit a program, KurzFiler sends each change to a copy in your K2000 through MIDI. The copy uses a free program number from 999 down.</dd>
         <dt>Rename</dt><dd style="text-align:left">Double-click the name of a keymap or sample, or press Return. Names are limited to 16 characters.</dd>
         <dt>New Instrument</dt><dd style="text-align:left">Select samples: each is placed at its root key and the gaps between them are filled. Set the root keys first.</dd>
         <dt>New Drumset</dt><dd style="text-align:left">Select samples: one per key from C0 upward, at original pitch.</dd>
@@ -832,7 +842,7 @@
     try { await c.run(); } catch (e) { console.error(e); alertBox('Something went wrong', `<p>${esc(e.message || e)}</p>`); }
   }
   // while a program is edited, the list is hidden, so commands for the selected objects are off
-  const EDITOR_COMMANDS = new Set(['new', 'open', 'revert', 'import', 'save', 'saveAs', 'undo', 'redo', 'fileInfo', 'fillMode', 'about', 'help', 'closeEditor', 'newProgram', 'duplicateProgram']);
+  const EDITOR_COMMANDS = new Set(['new', 'open', 'revert', 'import', 'save', 'saveAs', 'undo', 'redo', 'fileInfo', 'fillMode', 'about', 'help', 'closeEditor', 'newProgram', 'duplicateProgram', 'live', 'midiSettings']);
   const isEnabled = cmd => (!editor.isOpen() || EDITOR_COMMANDS.has(cmd)) && !!commands[cmd].enabled();
   function syncCommands() {
     const states = {};
@@ -846,7 +856,7 @@
   const MENU = [
     ['File', [['new', 'New', '⌘N'], ['open', 'Open…', '⌘O'], ['revert', 'Revert'], ['import', 'Import…', '⌘I'], '-', ['remap', 'Remap IDs…'], '-', ['save', 'Save', '⌘S'], ['saveAs', 'Save As…', '⇧⌘S'], ['saveSelected', 'Save Selected…'], ['exportWav', 'Export Samples as WAV…', '⌘E'], '-', ['fileInfo', 'File Information', '⌘J']]],
     ['Edit', [['undo', 'Undo', '⌘Z'], ['redo', 'Redo', '⇧⌘Z'], '-', ['delete', 'Delete', '⌫'], '-', ['selectAll', 'Select All', '⌘A'], ['deselect', 'Deselect', '⌘D'], ['selectDependants', 'Select Dependants', '⌘↓'], ['selectUsers', 'Select Users', '⌘↑']]],
-    ['Object', [['rename', 'Rename', '↩'], '-', 'Sample', ['setRoot', 'Set Root Key…', '⌘R'], ['guessRoot', 'Guess Root from Name'], ['altStart', 'AltStart to SampleEnd'], ['play', 'Play Sample', 'Space'], '-', 'Keymap', ['compact', 'Compact Keymap'], ['velosplit', 'New Velocity Split Keymap…'], '-', 'Program', ['editProgram', 'Edit Program', '⌘P'], ['newProgram', 'New Program', '⇧⌘N'], ['duplicateProgram', 'Duplicate Program'], ['newDrumset', 'New Drumset…'], ['newInstrument', 'New Instrument…']]],
+    ['Object', [['rename', 'Rename', '↩'], '-', 'Sample', ['setRoot', 'Set Root Key…', '⌘R'], ['guessRoot', 'Guess Root from Name'], ['altStart', 'AltStart to SampleEnd'], ['play', 'Play Sample', 'Space'], '-', 'Keymap', ['compact', 'Compact Keymap'], ['velosplit', 'New Velocity Split Keymap…'], '-', 'Program', ['editProgram', 'Edit Program', '⌘P'], ['newProgram', 'New Program', '⇧⌘N'], ['duplicateProgram', 'Duplicate Program'], ['live', 'Hear on K2000', '⌘L'], ['midiSettings', 'MIDI Settings…'], ['newDrumset', 'New Drumset…'], ['newInstrument', 'New Instrument…']]],
     ['Options', [['fillMode', 'Fill Mode…']]],
     ['Help', [['help', 'KurzFiler Help'], ['about', 'About KurzFiler']]]
   ];
@@ -920,7 +930,7 @@
     // shortcuts handled by the native menu in the app; here for the browser version
     if (!host.native && mod && !e.altKey) {
       const k = e.key.toLowerCase();
-      const map = { n: e.shiftKey ? 'newProgram' : 'new', p: 'editProgram', o: 'open', s: e.shiftKey ? 'saveAs' : 'save', i: 'import', e: 'exportWav', z: e.shiftKey ? 'redo' : 'undo', y: 'redo', d: 'deselect', r: 'setRoot', j: 'fileInfo' };
+      const map = { n: e.shiftKey ? 'newProgram' : 'new', p: 'editProgram', o: 'open', s: e.shiftKey ? 'saveAs' : 'save', i: 'import', e: 'exportWav', z: e.shiftKey ? 'redo' : 'undo', y: 'redo', d: 'deselect', r: 'setRoot', j: 'fileInfo', l: 'live' };
       if (k === 'a' && !inField) { e.preventDefault(); run('selectAll'); return; }
       if (map[k]) { e.preventDefault(); run(map[k]); return; }
     }
@@ -974,6 +984,6 @@
   }
 
   // expose for automated tests
-  window.kf = { state, run, commands, openFiles, importFiles, K, editor };
+  window.kf = { state, run, commands, openFiles, importFiles, K, editor, live };
   update();
 })();

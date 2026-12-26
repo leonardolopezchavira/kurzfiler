@@ -1,0 +1,277 @@
+/*
+ * KurzFiler for macOS — MIDI System Exclusive messages of the K2000, and the session that keeps
+ * a copy of the edited program in the instrument. No dependencies; works in Node and in the browser.
+ * Source: K2000 Series Musician's Guide, chapter 30. GPL v3 or later.
+ *
+ * Safety: this file can only read objects and write programs. It has no messages that delete or move
+ * objects, and Session writes only to a program number that was free, or that still holds the copy it
+ * wrote there before.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.K2X = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+  const MSG = { LOAD: 1, DACK: 2, DNAK: 3, DIR: 4, INFO: 5, WRITE: 9, READ: 10 };
+  const TYPE = { PROGRAM: 132, KEYMAP: 133, EFFECT: 113 };
+  const NAK = { EDITED: 1, CHECKSUM: 2, RANGE: 3, NOT_FOUND: 4, FULL: 5 };
+
+  // ---------------------------------------------------------------- messages
+  /** a number as n MIDI bytes of 7 bits, high part first */
+  const split = (v, n) => Array.from({ length: n }, (_, i) => (v >>> (7 * (n - 1 - i))) & 127);
+  const join = a => a.reduce((x, b) => x * 128 + b, 0);
+  /** the K2000 has only ASCII names of up to 16 characters */
+  const asciiName = s => [...String(s)].map(c => { const n = c.codePointAt(0); return n >= 32 && n < 127 ? c : '_'; }).join('').slice(0, 16).trimEnd();
+  const checksum = bytes => bytes.reduce((a, b) => a + b, 0) & 127;
+  const nibbles = data => { const out = []; for (const b of data) out.push(b >> 4, b & 15); return out; };
+  const text = s => [...asciiName(s)].map(c => c.charCodeAt(0)).concat(0);
+
+  const message = (dev, type, body) => [0xf0, 0x07, dev, 0x78, type, ...body, 0xf7];
+  const object = (type, id) => [...split(type, 2), ...split(id, 2)];
+  const dir = (dev, type, id) => message(dev, MSG.DIR, object(type, id));
+  const readObject = (dev, type, id) => message(dev, MSG.READ, [...object(type, id), 0]);
+  function load(dev, type, id, offset, data) {
+    const d = nibbles(data);
+    return message(dev, MSG.LOAD, [...object(type, id), ...split(offset, 3), ...split(data.length, 3), 0, ...d, checksum(d)]);
+  }
+  function write(dev, type, id, name, data) {
+    const d = nibbles(data);
+    return message(dev, MSG.WRITE, [...object(type, id), ...split(data.length, 3), 0, ...text(name), 0, ...d, checksum(d)]);
+  }
+  /** reads a message from the K2000; null if it is something else */
+  function parse(m) {
+    if (m.length < 10 || m[0] !== 0xf0 || m[1] !== 0x07 || m[3] !== 0x78 || m[m.length - 1] !== 0xf7) return null;
+    const r = { dev: m[2], msg: m[4], type: join(m.slice(5, 7)), id: join(m.slice(7, 9)) };
+    if (r.msg === MSG.DACK || r.msg === MSG.DNAK) {
+      r.offset = join(m.slice(9, 12)); r.size = join(m.slice(12, 15));
+      if (r.msg === MSG.DNAK) r.code = m[15];
+      return r;
+    }
+    if (r.msg !== MSG.INFO && r.msg !== MSG.WRITE) return r;
+    r.size = join(m.slice(9, 12));
+    let p = 13, e = p;
+    while (e < m.length - 1 && m[e] !== 0) e++;
+    r.name = String.fromCharCode(...m.slice(p, e)); p = e + 1;
+    if (r.msg === MSG.INFO) { r.inRam = m[12] === 1; return r; }
+    const form = m[p++], body = m.slice(p, m.length - 2);
+    r.ok = form === 0 && body.length % 2 === 0 && checksum(body) === m[m.length - 2];
+    r.data = new Uint8Array(body.length >> 1);
+    for (let i = 0; i < r.data.length; i++) r.data[i] = body[2 * i] << 4 | body[2 * i + 1];
+    return r;
+  }
+  /** Two program changes: 100 to 109 for the bank, then 0 to 99. The types Extended and Kurzweil both accept this. */
+  const selectProgram = (channel, id) => [[0xc0 | channel, 100 + Math.floor(id / 100)], [0xc0 | channel, id % 100]];
+
+  // ---------------------------------------------------------------- comparing programs
+  /*
+   * Over MIDI, the K2000 (OS 3.87) reads and sends programs only in a form in which every segment is there, in this
+   * order: 48 bytes, then 224 bytes for each layer, then a zero word. A file leaves out segments that are not used.
+   * If one is left out in a message, the K2000 accepts it but drops everything after the gap.
+   */
+  const HEAD = [[8, 15], [17, 7], [25, 3], [21, 7], [27, 3], [15, 7]];
+  const LAYER = [[9, 15], [16, 7], [17, 7], [24, 3], [25, 3], [20, 7], [21, 7], [26, 3], [27, 3], [32, 15], [33, 15], [34, 15], [35, 15], [64, 31], [80, 15], [81, 15], [82, 15], [83, 15]];
+  const SHARED = new Set([17, 25, 21, 27]); // used for the program or for each layer, as Globals says; the K2000 clears the others
+  const OLD_HEAD = { 16: 17, 24: 25, 20: 21, 25: 27 }; // the tags of the global segments in programs of mode 1
+  /** the bytes of a program in the form of the K2000 */
+  function programBytes(prog) {
+    const parts = [[]];
+    for (const s of prog.segs) { if (s.tag === 9) parts.push([]); parts[parts.length - 1].push(s); }
+    const old = parts[0][0].data[0] === 1, globals = (parts[0][0].data[2] & 4) !== 0, out = [];
+    parts.forEach((segs, i) => {
+      const order = i ? LAYER : HEAD, tagOf = s => !i && old ? OLD_HEAD[s.tag] || s.tag : s.tag;
+      const extra = segs.find(s => !order.some(o => o[0] === tagOf(s))); if (extra) throw new LiveError('This program has a part (' + extra.tag + ') that the K2000 does not know.');
+      for (const [tag, len] of order) {
+        const s = segs.find(x => tagOf(x) === tag), unused = SHARED.has(tag) && globals === i > 0;
+        out.push(tag, ...(s && !unused ? s.data : new Uint8Array(len)));
+      }
+    });
+    out[1] = old ? 2 : out[1];
+    out.push(0, 0);
+    return Uint8Array.from(out);
+  }
+  /** where two programs differ, for the log */
+  function differences(sent, back) {
+    const at = []; for (let i = 0; i < Math.max(sent.length, back.length) && at.length < 12; i++) if (sent[i] !== back[i]) at.push(i + ': ' + (sent[i] ?? '-') + ' > ' + (back[i] ?? '-'));
+    return at.join(', ');
+  }
+  const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+  /** the first and last changed byte, widened to whole words; null if nothing changed */
+  function changedSpan(a, b) {
+    let lo = 0, hi = a.length - 1;
+    while (lo <= hi && a[lo] === b[lo]) lo++;
+    if (lo > hi) return null;
+    while (a[hi] === b[hi]) hi--;
+    return [lo & ~1, Math.min(a.length, (hi | 1) + 1)];
+  }
+
+  // ---------------------------------------------------------------- session
+  const FIRST_SLOT = 999, LAST_SLOT = 900;
+  const MAX_SPAN = 16;            // larger changes are sent as a whole program, so that the K2000 never has half of one
+  const BYTES_PER_MS = 3.125;     // speed of MIDI
+  class LiveError extends Error { }
+
+  /**
+   * opts: { send(bytes), dev, channel, reselect, saved, status(state, detail), sent(), store(saved), log(text), times }
+   * States: searching, sending, ready, blocked (the program is open in the editor of the K2000), stopped.
+   */
+  class Session {
+    constructor(opts) {
+      this.o = opts;
+      this.t = Object.assign({ answer: 3000, retry: 1500, select: 150 }, opts.times);
+      this.slot = null; this.want = null;
+      this.have = null;           // what the K2000 has: { name, data }
+      this.info = null;           // how the K2000 describes our copy, to notice if something else is there
+      this.verified = false; this.stopped = false;
+      this._waiting = null; this._queue = Promise.resolve(); this._pumping = false;
+      this._timers = new Set(); this._selectTimer = null; this._selectedAt = -Infinity;
+    }
+    _log(t) { if (this.o.log) this.o.log(t); }
+    _status(s, detail) { if (!this.stopped) this.o.status(s, detail); }
+    _later(ms, fn) { const t = setTimeout(() => { this._timers.delete(t); if (!this.stopped) fn(); }, ms); this._timers.add(t); return t; }
+
+    /** call this with every message that arrives */
+    receive(bytes) {
+      const r = parse(Array.from(bytes)); if (!r) return;
+      if (this._waiting && this._waiting.match(r)) { const w = this._waiting; this._waiting = null; clearTimeout(w.timer); w.done(r); }
+    }
+    /** sends one message and waits for its answer; null if there is none */
+    _ask(bytes, match, answerBytes) {
+      return new Promise(resolve => {
+        const ms = this.t.answer + (bytes.length + (answerBytes || 0)) / BYTES_PER_MS;
+        this._waiting = { match, done: resolve, timer: setTimeout(() => { this._waiting = null; resolve(null); }, ms) };
+        this.o.send(bytes);
+      });
+    }
+    /** one job after another, because only one question can be open at a time */
+    _exclusive(fn) {
+      const job = this._queue.then(() => { if (this.stopped) throw new LiveError('stopped'); return fn(); });
+      this._queue = job.catch(() => { });
+      return job;
+    }
+    async _dir(type, id) {
+      const match = r => r.msg === MSG.INFO && r.type === type && r.id === id;
+      const r = await this._ask(dir(this.o.dev, type, id), match) || (this.stopped ? null : await this._ask(dir(this.o.dev, type, id), match));
+      if (this.stopped) throw new LiveError('stopped');
+      if (!r) throw new LiveError('The K2000 does not answer. Check the two MIDI cables, the MIDI interface and the SysEx ID in MIDI Settings.');
+      return r;
+    }
+    _read(type, id) { return this._ask(readObject(this.o.dev, type, id), r => r.msg === MSG.WRITE && r.type === type && r.id === id, 24000); }
+    /** describes another object of the K2000: { size, name, inRam }; the size is 0 if it does not exist */
+    describe(type, id) { return this._exclusive(() => this._dir(type, id)); }
+
+    async _findSlot() {
+      this._status('searching');
+      const s = this.o.saved;
+      if (s && s.id >= LAST_SLOT && s.id <= FIRST_SLOT) {
+        const i = await this._dir(TYPE.PROGRAM, s.id);
+        if (i.size && i.inRam && i.name.trimEnd() === s.name) {
+          const r = await this._read(TYPE.PROGRAM, s.id);
+          if (r && r.ok && same(r.data, Uint8Array.from(s.data))) { this.info = i; this._log('Using program ' + s.id + ' again; it still holds the last copy.'); return s.id; }
+        }
+      }
+      for (let id = FIRST_SLOT; id >= LAST_SLOT; id--) {
+        const i = await this._dir(TYPE.PROGRAM, id);
+        if (this.stopped) throw new LiveError('stopped');
+        if (!i.size) { this._log('Program ' + id + ' is free.'); return id; }
+      }
+      throw new LiveError('The K2000 has no free program number from ' + LAST_SLOT + ' to ' + FIRST_SLOT + '. Delete a program there that you do not need.');
+    }
+    /** the program that the K2000 must have now. Only the newest one is sent, so this can be called at any speed. */
+    follow(name, data) {
+      this.want = { name: asciiName(name) || 'KurzFiler', data };
+      this._pump();
+    }
+    _pump() {
+      if (this._pumping || this.stopped) return;
+      this._pumping = true;
+      this._exclusive(async () => {
+        if (this.slot === null) this.slot = await this._findSlot();
+        let changed = false, tries = 0;
+        for (;;) {
+          const w = this.want, h = this.have;
+          if (h && h.name === w.name && same(h.data, w.data)) break;
+          this._status('sending');
+          const r = await this._send(w);
+          if (this.stopped) return;
+          if (r === 'blocked') { this._status('blocked'); this._later(this.t.retry, () => this._pump()); return; }
+          if (r === 'again') { if (++tries > 3) throw new LiveError('The K2000 did not accept the program. Stop, and then start again.'); continue; }
+          tries = 0; changed = true;
+          this.have = w;
+          if (this.o.reselect || !this.selected) this._select();
+          if (this.o.sent) this.o.sent();
+        }
+        if (changed && this.o.store) this.o.store({ id: this.slot, name: this.have.name, data: Array.from(this.have.data) });
+        this._status('ready');
+      }).catch(e => { if (!this.stopped) this._fail(e); }).finally(() => {
+        this._pumping = false;
+        // an edit that came in after the last comparison
+        if (!this.stopped && this.want && this.have && !this._timers.size && !(this.have.name === this.want.name && same(this.have.data, this.want.data))) this._pump();
+      });
+    }
+    async _send(w) {
+      const h = this.have, dev = this.o.dev;
+      const ack = r => (r.msg === MSG.DACK || r.msg === MSG.DNAK) && r.type === TYPE.PROGRAM && r.id === this.slot;
+      const span = h && h.name === w.name && h.data.length === w.data.length ? changedSpan(h.data, w.data) : null;
+      if (span && span[1] - span[0] <= MAX_SPAN) {
+        const part = w.data.slice(span[0], span[1]);
+        const r = await this._ask(load(dev, TYPE.PROGRAM, this.slot, span[0], part), ack);
+        this._log('LOAD ' + this.slot + ' offset ' + span[0] + ', ' + part.length + ' bytes: ' + this._answer(r));
+        if (!r || r.msg === MSG.DACK) { if (r) return 'ok'; return 'again'; }
+        if (r.code === NAK.NOT_FOUND) { this.have = null; return 'again'; }
+        return this._refused(r);
+      }
+      // before a program is replaced, make sure that it is still our copy
+      const i = await this._dir(TYPE.PROGRAM, this.slot);
+      if (this.stopped) return 'stopped';
+      if (i.size && !(this.info && i.inRam && i.size === this.info.size && i.name === this.info.name))
+        throw new LiveError('Program ' + this.slot + ' in the K2000 is not the copy that KurzFiler made. It was not replaced. Start again to use another number.');
+      const r = await this._ask(write(dev, TYPE.PROGRAM, this.slot, w.name, w.data), ack);
+      this._log('WRITE ' + this.slot + ' "' + w.name + '", ' + w.data.length + ' bytes: ' + this._answer(r));
+      if (this.stopped) return 'stopped';
+      if (r && r.msg === MSG.DNAK) return this._refused(r);
+      this.info = await this._dir(TYPE.PROGRAM, this.slot);
+      this._log('DIR ' + this.slot + ': "' + this.info.name + '", ' + this.info.size + ' bytes, ' + (this.info.inRam ? 'RAM' : 'ROM'));
+      if (!r) { this.have = null; return 'again'; }
+      if (!this.verified) {
+        const back = await this._read(TYPE.PROGRAM, this.slot);
+        if (this.stopped) return 'stopped';
+        if (!back) { this._log('READ ' + this.slot + ': no answer'); throw new LiveError('The K2000 accepted the program, but did not send it back for the check. Start again.'); }
+        const good = back.ok && same(back.data, w.data);
+        this._log('READ ' + this.slot + ': ' + back.data.length + ' bytes, checksum ' + (back.ok ? 'right' : 'wrong') + ', ' + (good ? 'same as sent' : 'NOT the same as sent (byte: sent > received): ' + differences(w.data, back.data)));
+        if (!good) this._log('Received: ' + Array.from(back.data, b => b.toString(16).padStart(2, '0')).join(' '));
+        if (!good) throw new LiveError('The program that came back from the K2000 is not the same as the one that was sent. Nothing more was sent. Please keep the MIDI log.');
+        this.verified = true;
+      }
+      return 'ok';
+    }
+    _answer(r) { return !r ? 'no answer' : r.msg === MSG.DACK ? 'accepted' : 'refused, code ' + r.code; }
+    _refused(r) {
+      if (r.code === NAK.EDITED) return 'blocked';
+      if (r.code === NAK.CHECKSUM) return 'again';
+      if (r.code === NAK.FULL) throw new LiveError('The program memory of the K2000 is full.');
+      throw new LiveError('The K2000 refused the program (code ' + r.code + ').');
+    }
+    /** selects the copy on the MIDI channel, but not too often while a slider moves */
+    _select() {
+      this.selected = true;
+      if (this._selectTimer) return;
+      const go = () => { this._selectTimer = null; this._selectedAt = Date.now(); for (const m of selectProgram(this.o.channel, this.slot)) this.o.send(m); };
+      const wait = this._selectedAt + this.t.select - Date.now();
+      if (wait <= 0) return go();
+      this._selectTimer = setTimeout(() => { if (!this.stopped) go(); }, wait);
+    }
+    _fail(e) {
+      const msg = e instanceof LiveError ? e.message : 'MIDI does not work: ' + e.message;
+      this._log('Stopped: ' + msg);
+      const status = this.o.status; this.stop(); status('stopped', msg);
+    }
+    stop() {
+      this.stopped = true;
+      for (const t of this._timers) clearTimeout(t); this._timers.clear();
+      clearTimeout(this._selectTimer);
+      if (this._waiting) { const w = this._waiting; this._waiting = null; clearTimeout(w.timer); w.done(null); }
+    }
+  }
+
+  return { MSG, TYPE, NAK, FIRST_SLOT, LAST_SLOT, asciiName, dir, readObject, load, write, parse, selectProgram, programBytes, changedSpan, same, Session };
+});
