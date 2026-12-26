@@ -86,6 +86,7 @@ function buildMenu() {
         { type: 'separator' }, { label: 'Keymap', enabled: false },
         cmd('Compact Keymap', 'compact'), cmd('New Velocity Split Keymap…', 'velosplit'),
         { type: 'separator' }, { label: 'Program', enabled: false },
+        cmd('Edit Program', 'editProgram', 'CmdOrCtrl+P'), cmd('New Program', 'newProgram', 'Shift+CmdOrCtrl+N'), cmd('Duplicate Program', 'duplicateProgram'),
         cmd('New Drumset…', 'newDrumset'), cmd('New Instrument…', 'newInstrument')
       ]
     },

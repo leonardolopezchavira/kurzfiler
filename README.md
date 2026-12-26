@@ -1,12 +1,13 @@
 # KurzFiler for macOS
 
-KurzFiler for macOS is a file manager for the **Kurzweil K2000, K2500 and K2600** instruments. It is a new version of the original KurzFiler program. It operates natively on Mac computers with Apple Silicon. It does not use Java.
+KurzFiler for macOS is a file manager for the **Kurzweil K2000, K2500 and K2600** instruments. It is a new version of the original KurzFiler program. It operates natively on Mac computers with Apple Silicon. It does not use Java. It also has an editor for K2000 programs.
 
 KurzFiler for macOS can do these tasks:
 
 - Open and save `.krz`, `.k25` and `.k26` files.
 - Change WAV and AIFF audio into K2000 samples.
 - Make programs and keymaps from these samples.
+- Make and edit K2000 programs.
 
 ![KurzFiler shows a sample and its waveform](docs/screenshot-sample.png)
 
@@ -38,6 +39,29 @@ These functions are new in this version:
 - An inspector. It shows the links between programs, keymaps and samples.
 - A search filter, columns that you can sort, and a light mode and a dark mode.
 - Mac menus, file associations, **Open Recent**, and drag and drop.
+
+### Program editor
+
+The program editor changes the settings of K2000 programs. Double-click a program to open it, or click **New Program**.
+
+![The program editor shows an algorithm](docs/screenshot-program.png)
+
+- The list on the left shows the layers. You can add, duplicate, delete and move layers.
+- The tabs show the settings of the selected layer: key range, keymap, pitch, algorithm, envelopes, LFOs, ASRs, FUNs and output. Click **Program** in the list to see the effect and the other settings that all the layers use.
+- Drag a slider, or type a value and push Return. For example, type `C4`, `1.2k` or `250ms`. KurzFiler selects the nearest value that the K2000 has.
+- Push the Up Arrow and Down Arrow keys to change a value one step at a time. Hold Shift to change it by 10 steps.
+- In the envelope graph, drag a point up or down to change the level. Drag it left or right to change the time.
+- To use a different algorithm, select its number or click **Show All**. KurzFiler keeps the functions that the new algorithm also permits.
+- You can undo each change.
+
+![The program editor shows the envelopes](docs/screenshot-envelopes.png)
+
+The editor has these limits:
+
+- It changes files. It does not send data to the instrument through MIDI.
+- It does not play the sound of a program.
+- It edits only K2000 programs. KurzFiler keeps programs for the K2500 and the K2600, but the editor does not open them.
+- If a program contains data that KurzFiler does not know, KurzFiler keeps the program as it is and shows a message.
 
 | Keymap view | Dark mode |
 |---|---|
@@ -71,6 +95,8 @@ xattr -dr com.apple.quarantine /Applications/KurzFiler.app
 | Path | Contents |
 |---|---|
 | `app/krz-core.js` | The file-format library. It reads and writes K2x00 files, imports and exports audio, and does all the operations on objects. It has no dependencies. It operates in Node and in a web browser. |
+| `app/k2-program.js` | The settings of K2000 programs: names, ranges, displayed values, algorithms and functions. It also has the operations that change a program. It operates in Node and in a web browser. |
+| `app/program-editor.js` | The user interface of the program editor. |
 | `app/index.html`, `app.js`, `app.css` | The user interface. It also operates in a web browser. To use it in a web browser, open `app/index.html`. In a web browser, the application downloads files. It does not show save dialogs. |
 | `app/main.js`, `app/preload.js` | The Electron shell. It controls the window, the Mac menus, the file dialogs and the file associations. |
 | `build/package.py` | This script makes `KurzFiler.app` from the official Electron macOS arm64 runtime. It also adds an ad-hoc signature to the application. |
@@ -103,7 +129,14 @@ To start the application from the source code, install Electron. Then type `elec
 
 The tests compare the results of this application with the results of the original program. The test harness `test/Ref.java` operates the original KurzFiler classes without a user interface. The script `difftest.js` compares their output with the output of this application. Where possible, it compares the files byte by byte.
 
-To do the tests, type these commands:
+Two tests do not use the original program. `programtest.js` does tests of the program settings. `editortest.js` operates the program editor in a web browser. To examine your own files with `editortest.js`, type a folder for screenshots and then the names of the files.
+
+```sh
+node test/programtest.js
+node test/editortest.js    # Playwright for Node is necessary
+```
+
+To do the other tests, type these commands:
 
 ```sh
 git clone https://github.com/SpotlightKid/kurzfiler test/.work/kurzfiler   # original source code and test files
@@ -138,6 +171,7 @@ To build the DMG file without a release, go to **Actions > Build and release > R
 
 This application is different from the original program in these ways. These differences are intentional.
 
+- **KurzFiler does not change a program that has data that it does not know.** The original program read the remaining data incorrectly. Then it could damage the program when it changed the keymap numbers.
 - **When you open a file, KurzFiler keeps the object numbers of the instrument.** In Fill mode, the original program changed all the numbers to start at 200.
 - **KurzFiler keeps the real envelope offsets in samples with many root keys.** The original program changed these offsets. This caused damage to K2600 samples.
 - **KurzFiler keeps names from `.k26` files that are longer than 16 characters.** KurzFiler makes these names shorter only when you save a file for the K2000.

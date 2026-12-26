@@ -165,35 +165,50 @@
   }
 
   class KProgram extends KObject {
-    constructor(hash, name, raw) { super(hash, name); this.raw = raw || null; this._segs = null; }
-    get segs() {
-      if (!this._segs) {
-        const segs = [];
-        const r = this.raw || new Uint8Array(0);
-        let p = 0;
-        while (p < r.length) {
-          const tag = r[p];
-          const len = segLen(tag);
-          const data = new Uint8Array(len);
-          data.set(r.subarray(p + 1, Math.min(r.length, p + 1 + len)));
-          p += 1 + len;
-          if (tag !== 0) segs.push({ tag, data });
-        }
-        this._segs = segs;
-      }
-      return this._segs;
+    constructor(hash, name, raw) {
+      super(hash, name); this.raw = raw || null; this._segs = null;
+      this._tail = null;      // bytes after the terminating zero, if they are not all zero
+      this._problem = null;   // why the segments cannot be read completely
     }
-    set segs(v) { this._segs = v; this.raw = null; }
+    _split() {
+      if (this._segs) return;
+      const segs = [];
+      const r = this.raw || new Uint8Array(0);
+      let p = 0;
+      while (p < r.length && r[p] !== 0) {
+        const tag = r[p], len = segLen(tag);
+        // the length of an unknown segment is not known, so nothing after it can be trusted
+        if (!len) { this._problem = 'unknown segment ' + tag; break; }
+        if (p + 1 + len > r.length) { this._problem = 'incomplete segment ' + tag; break; }
+        segs.push({ tag, data: r.slice(p + 1, p + 1 + len) });
+        p += 1 + len;
+      }
+      if (!this._problem && r.subarray(p).some(b => b !== 0)) this._tail = r.slice(p);
+      this._segs = segs;
+    }
+    get segs() { this._split(); return this._segs; }
+    set segs(v) { this._segs = v; this.raw = null; this._tail = null; this._problem = null; }
+    /** null, or the reason why this program must be kept byte for byte */
+    get problem() { this._split(); return this._problem; }
+    /** copy of this program with other segments */
+    withSegs(segs) {
+      if (this.problem) throw new Error('This program has data that is not understood (' + this.problem + '), so it cannot be changed.');
+      const p = new KProgram(this.hash, this.name, null);
+      p._segs = segs; p._tail = this._tail;
+      return p;
+    }
     body() {
       if (this.raw) return this.raw;
-      let n = 2; for (const s of this.segs) n += 1 + s.data.length;
+      const tail = this._tail || new Uint8Array(2); // normally the terminating zero word
+      let n = tail.length; for (const s of this.segs) n += 1 + s.data.length;
       const out = new Uint8Array(n); let p = 0;
       for (const s of this.segs) { out[p++] = s.tag; out.set(s.data, p); p += s.data.length; }
-      return out; // last two bytes are the terminating zero word
+      out.set(tail, p);
+      return out;
     }
     clone() {
       const p = new KProgram(0, '', this.raw);
-      if (!this.raw) p._segs = this.segs.map(s => ({ tag: s.tag, data: s.data.slice() }));
+      if (!this.raw) { p._segs = this.segs.map(s => ({ tag: s.tag, data: s.data.slice() })); p._tail = this._tail; }
       return this.copyBase(p);
     }
     pgmSeg() { return this.segs.find(s => s.tag === SEG.PGM); }
@@ -224,6 +239,7 @@
     }
     /** returns a modified copy, or this if nothing changes */
     withLinks(map) {
+      if (this.problem) return this;
       let changed = false;
       const segs = this.segs.map(s => {
         if (s.tag !== SEG.CAL) return s;
@@ -240,14 +256,11 @@
         }
         return d === s.data ? s : { tag: s.tag, data: d };
       });
-      if (!changed) return this;
-      const p = new KProgram(this.hash, this.name, null);
-      p._segs = segs;
-      return p;
+      return changed ? this.withSegs(segs) : this;
     }
     /** strip for older instruments: target 2 = K2000, 3 = K2500 without KDFX */
     stripped(target) {
-      if (this.mode() <= target) return this;
+      if (this.mode() <= target || this.problem) return this;
       const segs = [];
       for (const s of this.segs) {
         if (s.tag === SEG.PGM) { const d = s.data.slice(); d[0] = target; segs.push({ tag: s.tag, data: d }); continue; }
@@ -255,9 +268,7 @@
         if ((s.tag & 96) === 96) continue;
         segs.push(s);
       }
-      const p = new KProgram(this.hash, this.name, null);
-      p._segs = segs;
-      return p;
+      return this.withSegs(segs);
     }
   }
 
@@ -548,7 +559,11 @@
     switch (hashType(hash)) {
       case T_SAMPLE: return KSample.parse(hash, name, body, warnings);
       case T_KEYMAP: return KKeymap.parse(hash, name, body);
-      case T_PROGRAM: return new KProgram(hash, name, body);
+      case T_PROGRAM: {
+        const p = new KProgram(hash, name, body);
+        if (p.problem) warnings.push('Program ' + p.id + ' "' + name + '" has data that KurzFiler does not know (' + p.problem + '). It is kept unchanged, and its keymap numbers are not updated.');
+        return p;
+      }
       default: return new KDefault(hash, name, body);
     }
   }

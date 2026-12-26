@@ -95,10 +95,11 @@ with sync_playwright() as p:
         deps = page.evaluate("kf.K.dependantsRecursive(kf.state.objects, kf.K.makeHash(201, 36)).length")
         ok('new program -> keymap -> 9 samples', deps == 10, deps)
 
-        # inline rename with double click
+        # inline rename with Return (a double click on a program opens the editor)
         page.click('[data-filter=all]')
         row = page.locator('#rows tr[data-h]').first
-        row.locator('td.name').dblclick()
+        row.click()
+        page.keyboard.press('Enter')
         page.keyboard.press('Meta+a')
         page.keyboard.type('Renamed Program 1234567')
         page.keyboard.press('Enter')

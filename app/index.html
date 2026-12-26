@@ -26,6 +26,11 @@
       <button class="tb" data-cmd="import" title="Import samples or objects from other files (⌘I)"><svg viewBox="0 0 20 20"><path d="M10 2.5v10 M6 8.5l4 4 4-4 M3.5 13.5v3h13v-3" /></svg><span>Import</span></button>
       <button class="tb" data-cmd="exportWav" title="Export selected samples as WAV (⌘E)"><svg viewBox="0 0 20 20"><path d="M10 12.5v-10 M6 6.5l4-4 4 4 M3.5 13.5v3h13v-3" /></svg><span>Export WAV</span></button>
     </div>
+    <div class="tb-sep"></div>
+    <div class="tb-group">
+      <button class="tb" data-cmd="newProgram" title="Make a new K2000 program (⇧⌘N)"><svg viewBox="0 0 20 20"><path d="M3 4.5h14v11H3z M10 7.5v5 M7.5 10h5" /></svg><span>New Program</span></button>
+      <button class="tb" data-cmd="editProgram" title="Edit the selected program (⌘P)"><svg viewBox="0 0 20 20"><path d="M5 3v14 M10 3v14 M15 3v14 M3.5 7h3 M8.5 12h3 M13.5 6h3" /></svg><span>Edit Program</span></button>
+    </div>
     <div class="tb-flex"></div>
     <label class="search"><svg viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5"/><path d="m12.5 12.5 4 4"/></svg><input id="search" type="search" placeholder="Filter objects" spellcheck="false" autocomplete="off"></label>
   </header>
@@ -65,12 +70,14 @@
           <div class="empty-actions">
             <button class="btn primary" data-cmd="open">Open File…</button>
             <button class="btn" data-cmd="import">Import Audio…</button>
+            <button class="btn" data-cmd="newProgram">New Program</button>
           </div>
         </div>
       </div>
     </section>
 
     <aside class="inspector" id="inspector"></aside>
+    <section class="editor" id="editor" aria-label="Program editor" hidden></section>
   </div>
 
   <footer class="statusbar" id="statusbar">
@@ -87,6 +94,8 @@
 
 <input type="file" id="filepick" multiple hidden>
 <script src="krz-core.js"></script>
+<script src="k2-program.js"></script>
+<script src="program-editor.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
