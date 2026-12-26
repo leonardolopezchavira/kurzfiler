@@ -24,47 +24,58 @@ const count = (k, w) => k.log.filter(x => x.startsWith(w)).length;
   ok('other messages are ignored', X.parse([0xf0, 0x7e, 0, 6, 1, 0xf7]) === null && X.parse([0x90, 60, 100]) === null);
 
   const p = P.newProgram(200, 'Warm Lead'), bytes = X.programBytes(p);
-  ok('program bytes end with a zero word', bytes.length === p.body().length && bytes.slice(-2).every(b => b === 0));
+  ok('a program has every segment', bytes.length === 48 + 224 + 2 && bytes.slice(-2).every(b => b === 0));
+  { // the reason for this form: with the bytes of a file, the K2000 keeps only the part before the first gap
+    const f = new Fake(() => { }); f.receive(X.write(0, 132, 999, 'x', p.body()));
+    ok('the simulated K2000 cuts off a program with gaps, like the real one', f.get(132, 999).data.length === 18 && !X.same(f.full(132, 999), bytes));
+  }
+  { // Globals decides which of the shared segments are used
+    const G = P.PROGRAM_FIELDS.common.find(x => x.id === 'globals'), lfo = g => P.modulators(g).find(m => m.name === (g ? 'GLFO2' : 'LFO2')).fields[0];
+    let g = P.set(P.set(p, P.PROGRAM, G, 1), P.PROGRAM, lfo(true), 5); const f = new Fake(() => { });
+    f.receive(X.write(0, 132, 1, 'x', X.programBytes(g))); ok('a program with Globals comes back the same', X.same(f.full(132, 1), X.programBytes(g)));
+    const old = g.withSegs(g.segs.map((s, i) => ({ tag: i && i < g.segs.findIndex(x => x.tag === 9) ? { 17: 16, 25: 24, 21: 20, 27: 25 }[s.tag] || s.tag : s.tag, data: i ? s.data : Uint8Array.from(s.data, (b, j) => j ? b : 1) })));
+    ok('a program of mode 1 gets the same bytes', X.same(X.programBytes(old), X.programBytes(g)));
+  }
 
   // a session
   const k = new Fake();
   k.put(132, 999, 'Precious', bytes); k.put(132, 998, 'Precious too', bytes, false);
   let s = connect(k); s.follow(p.name, bytes); await settled(s);
   ok('the first free number is used', s.slot === 997 && s.last()[0] === 'ready', s.st);
-  ok('the program arrives complete', X.same(k.get(132, 997).data, bytes) && k.get(132, 997).name === 'Warm Lead' && k.get(132, 997).ram);
+  ok('the program arrives complete', X.same(k.full(132, 997), bytes) && k.get(132, 997).name === 'Warm Lead' && k.get(132, 997).ram);
   ok('it is read back once, and selected', count(k, 'READ') === 1 && k.selected === 997);
   k.log.length = 0;
   let q = P.set(p, 0, field('pitch', 'fine'), 20);
   s.follow(q.name, X.programBytes(q)); await settled(s); await wait(30);
-  ok('one setting is one LOAD, and the program is selected again', count(k, 'LOAD') === 1 && count(k, 'WRITE') === 0 && count(k, 'PC') === 1 && X.same(k.get(132, 997).data, X.programBytes(q)), k.log);
+  ok('one setting is one LOAD, and the program is selected again', count(k, 'LOAD') === 1 && count(k, 'WRITE') === 0 && count(k, 'PC') === 1 && X.same(k.full(132, 997), X.programBytes(q)), k.log);
   // a fast slider
   k.delay = 8; k.log.length = 0;
   for (let i = -60; i <= 60; i++) { q = P.set(q, 0, field('keymap', 'timbre'), i); s.follow(q.name, X.programBytes(q)); if (i % 10 === 0) await wait(3); }
   await settled(s); await wait(30);
-  ok('a fast slider sends only what is needed, and the last value arrives', count(k, 'LOAD') < 40 && X.same(k.get(132, 997).data, X.programBytes(q)), k.log.length);
+  ok('a fast slider sends only what is needed, and the last value arrives', count(k, 'LOAD') < 40 && X.same(k.full(132, 997), X.programBytes(q)), k.log.length);
   k.delay = 0; k.log.length = 0;
   q = P.setAlgorithm(q, 0, 5); s.follow(q.name, X.programBytes(q)); await settled(s);
   q = P.addLayer(q); s.follow(q.name, X.programBytes(q)); await settled(s);
-  ok('an algorithm and a new layer are sent as a whole program', count(k, 'WRITE') === 2 && count(k, 'LOAD') === 0 && X.same(k.get(132, 997).data, X.programBytes(q)), k.log);
+  ok('an algorithm and a new layer are sent as a whole program', count(k, 'WRITE') === 2 && count(k, 'LOAD') === 0 && X.same(k.full(132, 997), X.programBytes(q)), k.log);
 
   // open in the editor of the K2000
   k.editing = 997; q = P.set(q, 0, field('pitch', 'fine'), 5); s.follow(q.name, X.programBytes(q));
   ok('waits while the K2000 edits the program', (await settled(s))[0] === 'blocked');
   k.editing = null; await wait(80); await settled(s);
-  ok('and goes on after that', s.last()[0] === 'ready' && X.same(k.get(132, 997).data, X.programBytes(q)));
+  ok('and goes on after that', s.last()[0] === 'ready' && X.same(k.full(132, 997), X.programBytes(q)));
   // a lost answer
   k.dropNext = 1; q = P.set(q, 0, field('pitch', 'fine'), 6); s.follow(q.name, X.programBytes(q)); await wait(150); await settled(s);
-  ok('one lost answer is repaired', s.last()[0] === 'ready' && X.same(k.get(132, 997).data, X.programBytes(q)));
+  ok('one lost answer is repaired', s.last()[0] === 'ready' && X.same(k.full(132, 997), X.programBytes(q)));
   const saved = s.stored[s.stored.length - 1];
   s.stop();
 
   // next time
   s = connect(k, { saved }); s.follow(p.name, bytes); await settled(s);
-  ok('the old copy is used again', s.slot === 997 && X.same(k.get(132, 997).data, bytes));
+  ok('the old copy is used again', s.slot === 997 && X.same(k.full(132, 997), bytes));
   const saved2 = s.stored[s.stored.length - 1]; s.stop();
-  k.get(132, 997).data[20] ^= 1; const mine = k.get(132, 997).data.slice();
+  k.get(132, 997).data[4] ^= 1; const mine = k.full(132, 997);
   s = connect(k, { saved: saved2 }); s.follow(p.name, bytes); await settled(s);
-  ok('a copy that the user changed on the K2000 is left alone', s.slot === 996 && X.same(k.get(132, 997).data, mine));
+  ok('a copy that the user changed on the K2000 is left alone', s.slot === 996 && X.same(k.full(132, 997), mine));
   // something else gets the number while connected
   k.put(132, 996, 'New Song Bass', bytes); q = P.addLayer(p); s.follow(q.name, X.programBytes(q)); await settled(s);
   ok('a program that someone else put there is not replaced', s.last()[0] === 'stopped' && k.get(132, 996).name === 'New Song Bass' && s.last()[1].includes('was not replaced'), s.last());

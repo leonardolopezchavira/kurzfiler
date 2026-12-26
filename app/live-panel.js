@@ -90,7 +90,10 @@
       if (!p) { if (held) { noteOff(); held = false; } last = null; render(); return; }
       if (p === last) return;
       last = p;
-      if (session) { session.follow(p.name, X.programBytes(p)); check(p); }
+      if (session) {
+        let data; try { data = X.programBytes(p); } catch (e) { stop(); state = 'stopped'; detail = e.message; render(); return; }
+        session.follow(p.name, data); check(p);
+      }
       render();
     }
 

@@ -22,7 +22,7 @@ const ok = (name, cond, info) => { console.log((cond ? '  ok   ' : '  FAIL ') + 
   await page.goto('file://' + path.join(__dirname, '..', 'app', 'index.html'));
   const shot = async n => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.waitForTimeout(150); await page.screenshot({ path: path.join(shots, n + '.png') }); } };
   const ready = () => page.waitForSelector('#livebar[data-state=ready]', { timeout: 5000 });
-  const inSync = async () => { await page.waitForTimeout(250); await ready(); return page.evaluate(() => { const o = k2000.get(132, 999), p = kf.state.objects.get(kf.editor.hash()); return !!o && K2X.same(o.data, K2X.programBytes(p)) && o.name === p.name; }); };
+  const inSync = async () => { await page.waitForTimeout(250); await ready(); return page.evaluate(() => { const o = k2000.get(132, 999), p = kf.state.objects.get(kf.editor.hash()); return !!o && K2X.same(k2000.full(132, 999), K2X.programBytes(p)) && o.name === p.name; }); };
 
   ok('the bar is hidden in the list', !(await page.isVisible('#livebar')));
   await page.click('.empty [data-cmd=newProgram]');

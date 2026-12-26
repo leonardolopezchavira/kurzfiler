@@ -63,12 +63,36 @@
   const selectProgram = (channel, id) => [[0xc0 | channel, 100 + Math.floor(id / 100)], [0xc0 | channel, id % 100]];
 
   // ---------------------------------------------------------------- comparing programs
-  /** the bytes of a program as the K2000 has them: the segments and a zero word, without the padding of a file */
+  /*
+   * Over MIDI, the K2000 (OS 3.87) reads and sends programs only in a form in which every segment is there, in this
+   * order: 48 bytes, then 224 bytes for each layer, then a zero word. A file leaves out segments that are not used.
+   * If one is left out in a message, the K2000 accepts it but drops everything after the gap.
+   */
+  const HEAD = [[8, 15], [17, 7], [25, 3], [21, 7], [27, 3], [15, 7]];
+  const LAYER = [[9, 15], [16, 7], [17, 7], [24, 3], [25, 3], [20, 7], [21, 7], [26, 3], [27, 3], [32, 15], [33, 15], [34, 15], [35, 15], [64, 31], [80, 15], [81, 15], [82, 15], [83, 15]];
+  const SHARED = new Set([17, 25, 21, 27]); // used for the program or for each layer, as Globals says; the K2000 clears the others
+  const OLD_HEAD = { 16: 17, 24: 25, 20: 21, 25: 27 }; // the tags of the global segments in programs of mode 1
+  /** the bytes of a program in the form of the K2000 */
   function programBytes(prog) {
-    const out = [];
-    for (const s of prog.segs) out.push(s.tag, ...s.data);
+    const parts = [[]];
+    for (const s of prog.segs) { if (s.tag === 9) parts.push([]); parts[parts.length - 1].push(s); }
+    const old = parts[0][0].data[0] === 1, globals = (parts[0][0].data[2] & 4) !== 0, out = [];
+    parts.forEach((segs, i) => {
+      const order = i ? LAYER : HEAD, tagOf = s => !i && old ? OLD_HEAD[s.tag] || s.tag : s.tag;
+      const extra = segs.find(s => !order.some(o => o[0] === tagOf(s))); if (extra) throw new LiveError('This program has a part (' + extra.tag + ') that the K2000 does not know.');
+      for (const [tag, len] of order) {
+        const s = segs.find(x => tagOf(x) === tag), unused = SHARED.has(tag) && globals === i > 0;
+        out.push(tag, ...(s && !unused ? s.data : new Uint8Array(len)));
+      }
+    });
+    out[1] = old ? 2 : out[1];
     out.push(0, 0);
     return Uint8Array.from(out);
+  }
+  /** where two programs differ, for the log */
+  function differences(sent, back) {
+    const at = []; for (let i = 0; i < Math.max(sent.length, back.length) && at.length < 12; i++) if (sent[i] !== back[i]) at.push(i + ': ' + (sent[i] ?? '-') + ' > ' + (back[i] ?? '-'));
+    return at.join(', ');
   }
   const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
   /** the first and last changed byte, widened to whole words; null if nothing changed */
@@ -211,9 +235,10 @@
       if (!this.verified) {
         const back = await this._read(TYPE.PROGRAM, this.slot);
         if (this.stopped) return 'stopped';
-        const n = w.data.length;
-        const good = back && back.ok && back.data.length >= n && same(back.data.slice(0, n), w.data);
-        this._log('READ ' + this.slot + ': ' + (!back ? 'no answer' : back.data.length + ' bytes, checksum ' + (back.ok ? 'right' : 'wrong') + ', ' + (good ? 'same as sent' : 'NOT the same as sent')));
+        if (!back) { this._log('READ ' + this.slot + ': no answer'); throw new LiveError('The K2000 accepted the program, but did not send it back for the check. Start again.'); }
+        const good = back.ok && same(back.data, w.data);
+        this._log('READ ' + this.slot + ': ' + back.data.length + ' bytes, checksum ' + (back.ok ? 'right' : 'wrong') + ', ' + (good ? 'same as sent' : 'NOT the same as sent (byte: sent > received): ' + differences(w.data, back.data)));
+        if (!good) this._log('Received: ' + Array.from(back.data, b => b.toString(16).padStart(2, '0')).join(' '));
         if (!good) throw new LiveError('The program that came back from the K2000 is not the same as the one that was sent. Nothing more was sent. Please keep the MIDI log.');
         this.verified = true;
       }
