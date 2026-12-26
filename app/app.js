@@ -70,13 +70,19 @@
   const dirty = () => state.objects !== state.saved;
   const objList = () => [...state.objects.values()];
 
-  /** apply a change: fn receives a copy of the object map and mutates it */
-  function change(label, fn) {
+  /**
+   * apply a change: fn receives a copy of the object map and mutates it.
+   * Changes in a row with the same mergeKey (one drag of a slider) are one undo step.
+   */
+  function change(label, fn, mergeKey) {
     const next = new Map(state.objects);
     const result = fn(next);
     if (result === false) return false;
-    state.undo.push({ label, objects: state.objects });
-    if (state.undo.length > 500) state.undo.shift();
+    const last = state.undo[state.undo.length - 1];
+    if (!(mergeKey && last && last.mergeKey === mergeKey && !state.redo.length && dirty())) {
+      state.undo.push({ label, objects: state.objects, mergeKey });
+      if (state.undo.length > 500) state.undo.shift();
+    }
     state.redo = [];
     state.objects = next;
     for (const h of [...state.sel]) if (!next.has(h)) state.sel.delete(h);
@@ -97,7 +103,7 @@
   function resetDoc(objects, path, name, format) {
     state.objects = objects; state.saved = objects; state.path = path; state.name = name; state.format = format || 'raw';
     state.undo = []; state.redo = []; state.sel.clear(); state.anchor = null; state.focusHash = null;
-    stopAudio(); update();
+    stopAudio(); editor.close(); update();
   }
 
   // ------------------------------------------------------------------ selection helpers
@@ -140,7 +146,9 @@
   // ------------------------------------------------------------------ rendering
   let rowsCache = [];
   function update() {
-    renderSidebar(); renderTable(); renderInspector(); renderStatus(); syncCommands();
+    if (editor.isOpen()) editor.render(); // the list is hidden and is brought up to date when the editor closes
+    if (!editor.isOpen()) { renderSidebar(); renderTable(); renderInspector(); }
+    renderStatus(); syncCommands();
   }
   function renderSidebar() {
     const all = objList();
@@ -225,7 +233,7 @@
   function refreshActions() { const a = $('#insp-actions'); if (a) a.innerHTML = actionButtons(); }
   function actionButtons() {
     const b = (cmd, label) => commands[cmd].enabled() ? `<button class="btn small" data-cmd="${cmd}">${label}</button>` : '';
-    return [b('rename', 'Rename…'), b('setRoot', 'Set Root Key…'), b('guessRoot', 'Guess Root'), b('newInstrument', 'New Instrument…'), b('newDrumset', 'New Drumset…'),
+    return [b('editProgram', 'Edit Program'), b('rename', 'Rename…'), b('duplicateProgram', 'Duplicate Program'), b('setRoot', 'Set Root Key…'), b('guessRoot', 'Guess Root'), b('newInstrument', 'New Instrument…'), b('newDrumset', 'New Drumset…'),
       b('compact', 'Compact Keymap'), b('velosplit', 'Velocity Split…'), b('selectDependants', 'Select Dependants'), b('selectUsers', 'Select Users'),
       b('exportWav', 'Export WAV…'), b('saveSelected', 'Save Selected…'), b('delete', 'Delete')].join('');
   }
@@ -270,7 +278,7 @@
     const m = p.mode();
     const req = m >= 4 ? 'K2500 / K2600 with KDFX' : m === 3 ? 'K2500 or K2600' : 'K2000 or later';
     return `<div class="card"><h4>Program</h4><dl class="kv">${[['Layers', p.numLayers()], ['Mode', m], ['Runs on', req]].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>
-      ${m > 2 ? '<p class="hint">Saving as K2000 removes the K2500/KDFX parts' + (m > 3 ? '; saving as K2500 without KDFX removes the KDFX parts.' : '.') + '</p>' : ''}</div>
+      ${p.problem ? '<p class="hint">This program has data that KurzFiler does not know. It is kept exactly as it is.</p>' : ''}${m > 2 ? '<p class="hint">Saving as K2000 removes the K2500/KDFX parts' + (m > 3 ? '; saving as K2500 without KDFX removes the KDFX parts.' : '.') + '</p>' : ''}</div>
       <div class="card"><h4>Uses keymaps</h4>${deps.length ? '<ul class="linklist">' + deps.map(h => linkItem(h)).join('') + '</ul>' : '<p class="hint">Uses only ROM keymaps, or none.</p>'}</div>` + usersCard(p);
   }
 
@@ -357,6 +365,13 @@
     const b = $('#play'); if (b) b.textContent = '■ Stop';
   }
 
+  // ------------------------------------------------------------------ program editor
+  const editor = window.createProgramEditor($('#editor'), {
+    objects: () => state.objects, change, toast: (...a) => toast(...a), dialog: (...a) => dialog(...a),
+    rename: (h, name) => renameObjects([[h, name]]),
+    closed: () => { update(); if (state.focusHash !== null) scrollToHash(state.focusHash); $('#tablewrap').focus(); }
+  });
+
   // ------------------------------------------------------------------ dialogs
   function dialog(title, bodyHTML, buttons, onOpen) {
     return new Promise(resolve => {
@@ -396,6 +411,7 @@
 
   // ------------------------------------------------------------------ file operations
   async function askSaveChanges(verb) {
+    editor.commit();
     if (!dirty()) return true;
     const name = state.path ? baseName(state.path) : 'Untitled';
     const r = await dialog('Save changes?', `<p>Do you want to save the changes you made to <b>${esc(name)}</b> before ${verb}?</p><p class="hint">Your changes will be lost if you don't save them.</p>`,
@@ -409,6 +425,7 @@
   async function openFiles(files) {
     files = files.filter(Boolean);
     if (!files.length) return;
+    editor.commit();
     const krz = files.filter(f => K.detectKind(f.data) === 'krz');
     if (!krz.length) return importFiles(files);
     const first = krz[0];
@@ -423,6 +440,7 @@
     else toast('Opened ' + first.name + ' — ' + state.objects.size + ' objects');
   }
   async function importFiles(files, mergedIntoOpen) {
+    editor.close();
     const incoming = []; const errors = [];
     for (const f of files) {
       try {
@@ -673,6 +691,28 @@
         createObjects(made, 'New Instrument', 'chromatic Keymap', 'Instrument');
       }
     },
+    editProgram: {
+      enabled: () => selected().length === 1 && selected()[0] instanceof K.KProgram, run: () => { stopAudio(); if (editor.open(selected()[0].hash)) update(); }
+    },
+    closeEditor: { enabled: () => editor.isOpen(), run: () => editor.close() },
+    newProgram: {
+      enabled: () => true, run: () => {
+        editor.commit();
+        let added = [];
+        change('New Program', m => { added = K.importObjects(m, [window.K2P.newProgram(settings.fillStart, 'New Program')], 'fill', settings.fillStart); });
+        openNewProgram(added);
+      }
+    },
+    duplicateProgram: {
+      enabled: () => selected().length === 1 && selected()[0] instanceof K.KProgram, run: () => {
+        editor.commit();
+        const p = selected()[0], open = editor.isOpen();
+        let added = [];
+        change('Duplicate Program', m => { added = K.importObjects(m, [p.clone()], 'fill', p.id); });
+        if (open) openNewProgram(added); else select(added);
+        toast('Program ' + p.id + ' was copied to ' + K.hashID(added[0]));
+      }
+    },
     play: {
       enabled: () => selSamples().length === 1, run: () => {
         if (playing) return stopAudio();
@@ -694,15 +734,17 @@
       }
     },
     about: {
-      enabled: () => true, run: () => alertBox('About KurzFiler', `<div class="about"><div class="empty-mark">K</div><b style="font-size:16px">KurzFiler for macOS</b><br><small>Version 2.0 · native Apple Silicon</small>
-        <p>Manages files for Kurzweil K2000, K2500 and K2600 instruments.</p>
+      enabled: () => true, run: () => alertBox('About KurzFiler', `<div class="about"><div class="empty-mark">K</div><b style="font-size:16px">KurzFiler for macOS</b><br><small>Version 2.1 · native Apple Silicon</small>
+        <p>Manages files for Kurzweil K2000, K2500 and K2600 instruments, and edits K2000 programs.</p>
         <p><small>A modern re-creation of KurzFiler by Marc Halbrügge and Sven Thoennissen (2001–2008).<br>Free software under the GNU General Public License, version 3 or later.</small></p></div>`)
     },
     help: {
       enabled: () => true, run: () => alertBox('KurzFiler Help', `<dl class="stat" style="grid-template-columns:auto 1fr">
         <dt>Open</dt><dd style="text-align:left">Open a .krz, .k25 or .k26 file. Choose several to join them into one.</dd>
         <dt>Import</dt><dd style="text-align:left">Add WAV, AIFF or IFF audio as samples, or add the objects of other Kurzweil files. Numbering follows the Fill Mode.</dd>
-        <dt>Rename</dt><dd style="text-align:left">Double-click a name, or press Return. Names are limited to 16 characters.</dd>
+        <dt>Edit Program</dt><dd style="text-align:left">Double-click a K2000 program. Drag a slider, or type a value and press Return. The arrow keys change a value step by step, with Shift by 10. Press Escape to go back.</dd>
+        <dt>New Program</dt><dd style="text-align:left">Makes a program with one layer that plays keymap 1, and opens it.</dd>
+        <dt>Rename</dt><dd style="text-align:left">Double-click the name of a keymap or sample, or press Return. Names are limited to 16 characters.</dd>
         <dt>New Instrument</dt><dd style="text-align:left">Select samples: each is placed at its root key and the gaps between them are filled. Set the root keys first.</dd>
         <dt>New Drumset</dt><dd style="text-align:left">Select samples: one per key from C0 upward, at original pitch.</dd>
         <dt>Velocity Split</dt><dd style="text-align:left">Select keymaps and choose which one plays at each of the 8 velocity levels.</dd>
@@ -712,6 +754,11 @@
     }
   };
 
+  function openNewProgram(added) {
+    state.sel = new Set(added); state.anchor = state.focusHash = added[0];
+    state.filter = 'all'; state.search = ''; $('#search').value = '';
+    editor.open(added[0]); update();
+  }
   function guessRoot(name) {
     const tryRoot = s => { if (s.length >= 3) { try { return K.parseNote(s.substring(s.length - 3)); } catch (e) { } } if (s.length >= 2) { try { return K.parseNote(s.substring(s.length - 2)); } catch (e) { } } return null; };
     let r = tryRoot(name);
@@ -776,16 +823,20 @@
     if (ae && ae.matches && ae.matches('input[type=text], input[type=search], input[type=number], input:not([type])')) {
       // menu shortcuts while typing act on the text field
       if (cmd === 'selectAll') { ae.select(); return; }
-      if (cmd === 'undo' || cmd === 'redo') { document.execCommand(cmd); return; }
+      if ((cmd === 'undo' || cmd === 'redo') && !(editor.isOpen() && !editor.typing())) { document.execCommand(cmd); return; }
       if (cmd === 'delete') { document.execCommand('delete'); return; }
     }
     if ($('#dlg').open && cmd !== 'about') return;
-    if (!c.enabled()) return;
+    if (!isEnabled(cmd)) return;
+    if (editor.isOpen()) editor.commit();
     try { await c.run(); } catch (e) { console.error(e); alertBox('Something went wrong', `<p>${esc(e.message || e)}</p>`); }
   }
+  // while a program is edited, the list is hidden, so commands for the selected objects are off
+  const EDITOR_COMMANDS = new Set(['new', 'open', 'revert', 'import', 'save', 'saveAs', 'undo', 'redo', 'fileInfo', 'fillMode', 'about', 'help', 'closeEditor', 'newProgram', 'duplicateProgram']);
+  const isEnabled = cmd => (!editor.isOpen() || EDITOR_COMMANDS.has(cmd)) && !!commands[cmd].enabled();
   function syncCommands() {
     const states = {};
-    for (const k in commands) states[k] = !!commands[k].enabled();
+    for (const k in commands) states[k] = isEnabled(k);
     $$('[data-cmd]').forEach(b => { if (b.tagName === 'BUTTON') b.disabled = !states[b.dataset.cmd]; });
     host.menu(states);
     refreshActions();
@@ -795,7 +846,7 @@
   const MENU = [
     ['File', [['new', 'New', '⌘N'], ['open', 'Open…', '⌘O'], ['revert', 'Revert'], ['import', 'Import…', '⌘I'], '-', ['remap', 'Remap IDs…'], '-', ['save', 'Save', '⌘S'], ['saveAs', 'Save As…', '⇧⌘S'], ['saveSelected', 'Save Selected…'], ['exportWav', 'Export Samples as WAV…', '⌘E'], '-', ['fileInfo', 'File Information', '⌘J']]],
     ['Edit', [['undo', 'Undo', '⌘Z'], ['redo', 'Redo', '⇧⌘Z'], '-', ['delete', 'Delete', '⌫'], '-', ['selectAll', 'Select All', '⌘A'], ['deselect', 'Deselect', '⌘D'], ['selectDependants', 'Select Dependants', '⌘↓'], ['selectUsers', 'Select Users', '⌘↑']]],
-    ['Object', [['rename', 'Rename', '↩'], '-', 'Sample', ['setRoot', 'Set Root Key…', '⌘R'], ['guessRoot', 'Guess Root from Name'], ['altStart', 'AltStart to SampleEnd'], ['play', 'Play Sample', 'Space'], '-', 'Keymap', ['compact', 'Compact Keymap'], ['velosplit', 'New Velocity Split Keymap…'], '-', 'Program', ['newDrumset', 'New Drumset…'], ['newInstrument', 'New Instrument…']]],
+    ['Object', [['rename', 'Rename', '↩'], '-', 'Sample', ['setRoot', 'Set Root Key…', '⌘R'], ['guessRoot', 'Guess Root from Name'], ['altStart', 'AltStart to SampleEnd'], ['play', 'Play Sample', 'Space'], '-', 'Keymap', ['compact', 'Compact Keymap'], ['velosplit', 'New Velocity Split Keymap…'], '-', 'Program', ['editProgram', 'Edit Program', '⌘P'], ['newProgram', 'New Program', '⇧⌘N'], ['duplicateProgram', 'Duplicate Program'], ['newDrumset', 'New Drumset…'], ['newInstrument', 'New Instrument…']]],
     ['Options', [['fillMode', 'Fill Mode…']]],
     ['Help', [['help', 'KurzFiler Help'], ['about', 'About KurzFiler']]]
   ];
@@ -857,7 +908,8 @@
   });
   tw.addEventListener('dblclick', e => {
     const td = e.target.closest('td.name'); const tr = e.target.closest('tr[data-h]');
-    if (td && tr) startInlineRename(+tr.dataset.h);
+    if (tr && state.objects.get(+tr.dataset.h) instanceof K.KProgram) run('editProgram');
+    else if (td && tr) startInlineRename(+tr.dataset.h);
     else if (tr) { const o = state.objects.get(+tr.dataset.h); if (o instanceof K.KSample) run('play'); }
   });
 
@@ -868,10 +920,11 @@
     // shortcuts handled by the native menu in the app; here for the browser version
     if (!host.native && mod && !e.altKey) {
       const k = e.key.toLowerCase();
-      const map = { n: 'new', o: 'open', s: e.shiftKey ? 'saveAs' : 'save', i: 'import', e: 'exportWav', z: e.shiftKey ? 'redo' : 'undo', y: 'redo', d: 'deselect', r: 'setRoot', j: 'fileInfo' };
+      const map = { n: e.shiftKey ? 'newProgram' : 'new', p: 'editProgram', o: 'open', s: e.shiftKey ? 'saveAs' : 'save', i: 'import', e: 'exportWav', z: e.shiftKey ? 'redo' : 'undo', y: 'redo', d: 'deselect', r: 'setRoot', j: 'fileInfo' };
       if (k === 'a' && !inField) { e.preventDefault(); run('selectAll'); return; }
       if (map[k]) { e.preventDefault(); run(map[k]); return; }
     }
+    if (editor.isOpen()) { if (e.key === 'Escape') { e.preventDefault(); run('closeEditor'); } return; }
     if (inField) return;
     if (mod && e.key === 'ArrowDown') { e.preventDefault(); run('selectDependants'); return; }
     if (mod && e.key === 'ArrowUp') { e.preventDefault(); run('selectUsers'); return; }
@@ -921,6 +974,6 @@
   }
 
   // expose for automated tests
-  window.kf = { state, run, commands, openFiles, importFiles, K };
+  window.kf = { state, run, commands, openFiles, importFiles, K, editor };
   update();
 })();
