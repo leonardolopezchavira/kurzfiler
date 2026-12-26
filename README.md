@@ -67,7 +67,7 @@ The editor has these limits:
 
 ![The bar below the editor shows the connection](docs/screenshot-live.png)
 
-This function is new. We did tests with a simulated K2000, but not with a real K2000. **Save the memory of your K2000 to a disk before you use it.**
+This function is new. We did a first test with a real K2000 (OS 3.87): the program played, and a change of the pitch was heard. We did the other tests with a simulated K2000. **Save the memory of your K2000 to a disk before you use it.**
 
 You must have a MIDI interface that is connected to MIDI In and MIDI Out of the K2000.
 
