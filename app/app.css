@@ -16,6 +16,7 @@
   --lcd-bg: #1d2b23;
   --lcd-text: #b6f0a9;
   --lcd-dim: #6f9c68;
+  --slider-edge: #1d2b23;
   --wave: #2a8a6b;
   --wave-bg: #f3f6f4;
   --loop: rgba(10, 100, 216, .13);
@@ -33,7 +34,7 @@
     --bg: #1e1e1e; --pane: #242424; --side: #2b2a29; --line: #3a3937; --line-soft: #2f2e2d;
     --text: #ecebe8; --muted: #a3a09a; --faint: #7a776f; --accent: #3d8bf2; --accent-soft: #23374f;
     --sel: #2a6fd0; --row-alt: #282827; --danger: #ff6b5e;
-    --lcd-bg: #0f1913; --lcd-text: #a8eb98; --lcd-dim: #5b8455; --wave: #4cc79e; --wave-bg: #1f2622; --loop: rgba(61, 139, 242, .18);
+    --lcd-bg: #0f1913; --lcd-text: #a8eb98; --lcd-dim: #5b8455; --slider-edge: #5b8455; --wave: #4cc79e; --wave-bg: #1f2622; --loop: rgba(61, 139, 242, .18);
     --t-program: #a585f0; --t-keymap: #e2a23f; --t-sample: #3cc39d; --t-setup: #ef72ad; --t-studio: #6aa7f2; --t-other: #a29e96;
     --shadow: 0 10px 40px rgba(0,0,0,.5), 0 0 0 .5px rgba(255,255,255,.12);
     color-scheme: dark;
@@ -258,7 +259,13 @@ body.editing .sidebar, body.editing .listpane, body.editing .inspector, body.edi
 .pe-row { display: grid; grid-template-columns: 122px 1fr; align-items: center; gap: 10px; min-height: 29px; }
 .pe-label { color: var(--muted); font-size: 12.5px; line-height: 1.2; }
 .pe-num { display: grid; grid-template-columns: 1fr 88px; gap: 8px; align-items: center; min-width: 0; }
-.pe-num input[type=range] { width: 100%; min-width: 0; accent-color: var(--accent); margin: 0; }
+/* the sliders look like the envelope graphs: light green on dark, with a ring as the handle */
+.pe-num input[type=range] { appearance: none; -webkit-appearance: none; width: 100%; min-width: 0; height: 18px; margin: 0; background: none; }
+.pe-num input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; border: 1px solid var(--slider-edge);
+  background: linear-gradient(to right, var(--lcd-text) calc(7px + (100% - 14px) * var(--filled, 0)), var(--lcd-bg) 0); }
+.pe-num input[type=range]::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%;
+  background: var(--lcd-bg); border: 2.5px solid var(--lcd-text); box-shadow: 0 0 0 1px var(--slider-edge); }
+.pe-num input[type=range]:hover::-webkit-slider-thumb, .pe-num input[type=range]:active::-webkit-slider-thumb { background: var(--lcd-text); }
 .pe-num .pe-val[aria-label="Coarse"], .pe-num .pe-val[aria-label="Key start"] { font-size: 11.5px; }
 .pe-val { font: inherit; font-size: 12.5px; width: 100%; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; border: 1px solid var(--line); border-radius: 5px; background: var(--pane); color: var(--text); padding: 2px 6px; }
 .pe-val:focus, .pe-page select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }

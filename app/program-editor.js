@@ -72,6 +72,8 @@
       const extra = known ? '' : opt([v, fd.kind === 'keymap' ? v + ' ' + keymapLabel(v) : fd.kind === 'effect' ? P.effectID(v) + ' ' + effectLabel(v) : P.text(fd, v)]);
       return extra + groups.map(([g, o]) => g ? `<optgroup label="${esc(g)}">${o.map(opt).join('')}</optgroup>` : o.map(opt).join('')).join('');
     }
+    /** part of the slider that is filled, 0 to 1 */
+    const filled = (v, lo, hi) => hi > lo ? Math.max(0, Math.min(1, (v - lo) / (hi - lo))).toFixed(4) : 0;
     const isSelect = fd => ['list', 'source', 'keymap', 'effect'].includes(fd.kind);
     function control(l, fd) {
       const key = keyOf(l, fd), v = read(l, fd);
@@ -83,7 +85,7 @@
         return `<span class="pe-pick ${number ? 'num' : ''}">${number ? `<input type="text" class="pe-val" ${a} value="${fd.kind === 'effect' ? P.effectID(v) : v}" spellcheck="false">` : ''}<select ${a}>${optionHTML(fd, v)}</select></span>`;
       }
       const [lo, hi] = P.limits(program(), l, fd);
-      return `<span class="pe-num"><input type="range" ${a} min="${lo}" max="${hi}" value="${v}" tabindex="-1"><input type="text" class="pe-val" ${a} value="${esc(P.text(fd, v))}" spellcheck="false" autocomplete="off"></span>`;
+      return `<span class="pe-num"><input type="range" ${a} min="${lo}" max="${hi}" value="${v}" style="--filled:${filled(v, lo, hi)}" tabindex="-1"><input type="text" class="pe-val" ${a} value="${esc(P.text(fd, v))}" spellcheck="false" autocomplete="off"></span>`;
     }
     const row = (l, fd, note) => `<div class="pe-row" ${fd.hint ? `title="${esc(fd.hint)}"` : ''}><span class="pe-label">${esc(fd.label)}${note ? `<small>${esc(note)}</small>` : ''}</span>${control(l, fd)}</div>`;
     const rows = (l, fds) => fds.filter(fd => fd.when !== 'stereo' || read(l, P.LAYER_FIELDS.keymap[1]) === 1).map(fd => row(l, fd)).join('');
@@ -96,7 +98,7 @@
         const c = controls.get(n.dataset.f); if (!c) return;
         const v = P.get(p, c.layer, c.fd);
         if (n.type === 'checkbox') n.checked = v === c.fd.on;
-        else if (n.type === 'range') { const [lo, hi] = P.limits(p, c.layer, c.fd); n.min = lo; n.max = hi; n.value = v; }
+        else if (n.type === 'range') { const [lo, hi] = P.limits(p, c.layer, c.fd); n.min = lo; n.max = hi; n.value = v; n.style.setProperty('--filled', filled(v, lo, hi)); }
         else if (n.tagName === 'SELECT') { if (![...n.options].some(o => +o.value === v)) n.innerHTML = optionHTML(c.fd, v); n.value = String(v); }
         else if (n !== active || n.dataset.typing !== '1') n.value = c.fd.kind === 'effect' ? P.effectID(v) : c.fd.kind === 'keymap' ? v : P.text(c.fd, v);
       });
