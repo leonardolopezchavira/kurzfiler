@@ -8,6 +8,7 @@ KurzFiler for macOS can do these tasks:
 - Change WAV and AIFF audio into K2000 samples.
 - Make programs and keymaps from these samples.
 - Make and edit K2000 programs.
+- Send the program to a K2000 through MIDI while you edit it, so that you hear each change.
 
 ![KurzFiler shows a sample and its waveform](docs/screenshot-sample.png)
 
@@ -58,10 +59,30 @@ The program editor changes the settings of K2000 programs. Double-click a progra
 
 The editor has these limits:
 
-- It changes files. It does not send data to the instrument through MIDI.
-- It does not play the sound of a program.
+- The Mac does not play the sound of a program. To hear it, connect a K2000. Refer to [Hear changes on a K2000](#hear-changes-on-a-k2000).
 - It edits only K2000 programs. KurzFiler keeps programs for the K2500 and the K2600, but the editor does not open them.
 - If a program contains data that KurzFiler does not know, KurzFiler keeps the program as it is and shows a message.
+
+### Hear changes on a K2000
+
+![The bar below the editor shows the connection](docs/screenshot-live.png)
+
+This function is new. We did tests with a simulated K2000, but not with a real K2000. **Save the memory of your K2000 to a disk before you use it.**
+
+You must have a MIDI interface that is connected to MIDI In and MIDI Out of the K2000.
+
+1. Load the file into the K2000 one time. Keep the same object numbers. The K2000 must have the keymaps and samples of the program.
+2. Set the K2000 to Program mode.
+3. Open the program in KurzFiler.
+4. Click **Hear on K2000** below the editor.
+5. Play the keyboard, or click **Hold Note**. Then change the settings.
+
+KurzFiler copies the program to a free program number in the K2000. It starts at 999 and goes down to 900. It selects this copy on the MIDI channel and sends each change to it. KurzFiler does not change your other programs, and it does not delete objects. The copy stays in the K2000 when you click **Stop**. Save the file in KurzFiler to keep the changes on your Mac.
+
+- **Play after each change** plays a short note each time that you change a setting.
+- **MIDI Settings** has the MIDI ports, the MIDI channel, the SysEx ID and a log of the messages.
+- If the K2000 does not have a keymap or effect that the program uses, KurzFiler shows a message.
+- If the K2000 selects a different program, set **PChgType** to Extended or Kurzweil on its MIDI XMIT page.
 
 | Keymap view | Dark mode |
 |---|---|
@@ -96,6 +117,8 @@ xattr -dr com.apple.quarantine /Applications/KurzFiler.app
 |---|---|
 | `app/krz-core.js` | The file-format library. It reads and writes K2x00 files, imports and exports audio, and does all the operations on objects. It has no dependencies. It operates in Node and in a web browser. |
 | `app/k2-program.js` | The settings of K2000 programs: names, ranges, displayed values, algorithms and functions. It also has the operations that change a program. It operates in Node and in a web browser. |
+| `app/k2-sysex.js` | The MIDI System Exclusive messages of the K2000, and the session that keeps a copy of the program in the instrument. It operates in Node and in a web browser. |
+| `app/live-panel.js` | The bar that connects the program editor to a K2000. |
 | `app/program-editor.js` | The user interface of the program editor. |
 | `app/index.html`, `app.js`, `app.css` | The user interface. It also operates in a web browser. To use it in a web browser, open `app/index.html`. In a web browser, the application downloads files. It does not show save dialogs. |
 | `app/main.js`, `app/preload.js` | The Electron shell. It controls the window, the Mac menus, the file dialogs and the file associations. |
@@ -129,11 +152,13 @@ To start the application from the source code, install Electron. Then type `elec
 
 The tests compare the results of this application with the results of the original program. The test harness `test/Ref.java` operates the original KurzFiler classes without a user interface. The script `difftest.js` compares their output with the output of this application. Where possible, it compares the files byte by byte.
 
-Two tests do not use the original program. `programtest.js` does tests of the program settings. `editortest.js` operates the program editor in a web browser. To examine your own files with `editortest.js`, type a folder for screenshots and then the names of the files.
+Four tests do not use the original program. `programtest.js` does tests of the program settings. `editortest.js` operates the program editor in a web browser. `livetest.js` and `livepaneltest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your own files with `editortest.js`, type a folder for screenshots and then the names of the files.
 
 ```sh
 node test/programtest.js
+node test/livetest.js
 node test/editortest.js    # Playwright for Node is necessary
+node test/livepaneltest.js # Playwright for Node is necessary
 ```
 
 To do the other tests, type these commands:
