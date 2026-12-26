@@ -299,6 +299,7 @@ body.editing .sidebar, body.editing .listpane, body.editing .inspector, body.edi
 .pe-graph .fill { fill: var(--lcd-text); stroke: none; opacity: .14; }
 .pe-graph .line { stroke: var(--lcd-text); stroke-width: 1.8; }
 .pe-graph circle { fill: var(--lcd-bg); stroke: var(--lcd-text); stroke-width: 2; cursor: grab; }
+.pe-graph circle.off { opacity: .55; stroke-dasharray: 2 2.4; }
 .pe-graph circle:hover { fill: var(--lcd-text); }
 .pe-env { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .pe-env th { font-weight: 500; font-size: 11.5px; color: var(--muted); text-align: center; padding: 2px; }

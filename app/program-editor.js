@@ -163,13 +163,22 @@
     // ---- envelopes
     const EV = [[P.SEG.AMPENV, 'AMPENV'], [P.SEG.ENV2, 'ENV2'], [P.SEG.ENV3, 'ENV3']];
     const NATURAL = 1, GW = 700, GH = 150, PAD = 12;
+    /** attack segments 2 and 3 do nothing while their time is 0 (Musician's Guide, page 6-26) */
+    const skipped = (q, i) => (i === 1 || i === 2) && read(layer, q.time) === 0;
     function envGeometry(tag) {
       const e = P.envelopeFields(tag), amp = tag === P.SEG.AMPENV, top = amp ? 150 : 100, low = amp ? 0 : -100;
       const y = v => PAD + (GH - 2 * PAD) * (top - Math.max(low, Math.min(top, v))) / (top - low);
       const width = raw => 12 + Math.sqrt(Math.max(0, raw)) * 5; // the scale of the times is already close to logarithmic
       const w = e.points.map(q => width(read(layer, q.time))), hold = 50, sum = w.reduce((a, b) => a + b, 0) + hold, k = Math.min(2.2, (GW - 2 * PAD) / sum);
       let x = PAD; const pts = [];
-      e.points.forEach((q, i) => { if (i === 4) x += hold * k; x += w[i] * k; pts.push({ x, y: y(q.level ? read(layer, q.level) : 0), q }); });
+      let level = 0;
+      e.points.forEach((q, i) => {
+        if (i === 4) x += hold * k;
+        x += w[i] * k;
+        const off = skipped(q, i); // the envelope goes on from the level before it
+        if (!off) level = q.level ? read(layer, q.level) : 0;
+        pts.push({ x, y: y(level), level, off, q });
+      });
       return { e, y, pts, amp, holdX: [pts[3].x, pts[3].x + hold * k] };
     }
     function envGraph(tag) {
@@ -177,7 +186,7 @@
       const line = [[PAD, zero], ...pts.slice(0, 4).map(q => [q.x, q.y]), [holdX[1], pts[3].y], ...pts.slice(4).map(q => [q.x, q.y])];
       const d = 'M' + line.map(q => q.map(n => n.toFixed(1)).join(' ')).join(' L');
       return `<line class="zero" x1="0" x2="${GW}" y1="${zero}" y2="${zero}"/><rect class="hold" x="${holdX[0]}" width="${holdX[1] - holdX[0]}" y="0" height="${GH}"/><text x="${(holdX[0] + holdX[1]) / 2}" y="${GH - 4}">key held</text>
-        <path class="fill" d="${d} L${line[line.length - 1][0].toFixed(1)} ${zero} L${PAD} ${zero}Z"/><path class="line" d="${d}"/>${pts.map((q, i) => `<circle cx="${q.x.toFixed(1)}" cy="${q.y.toFixed(1)}" r="6" data-point="${i}"><title>${q.q.name}</title></circle>`).join('')}`;
+        <path class="fill" d="${d} L${line[line.length - 1][0].toFixed(1)} ${zero} L${PAD} ${zero}Z"/><path class="line" d="${d}"/>${pts.map((q, i) => `<circle cx="${q.x.toFixed(1)}" cy="${q.y.toFixed(1)}" r="${q.off ? 4.5 : 6}" class="${q.off ? 'off' : ''}" data-point="${i}"><title>${q.q.name}${q.off ? ': no effect while its time is 0' : ''}</title></circle>`).join('')}`;
     }
     function envPage() {
       const ctl = P.ENVCTL_FIELDS, natural = read(layer, P.ENV_MODE) === NATURAL;
@@ -302,10 +311,11 @@
       if (document.activeElement && el.contains(document.activeElement)) document.activeElement.blur();
       const tag = +svg.dataset.env, q = P.envelopeFields(tag).points[+c.dataset.point], amp = tag === P.SEG.AMPENV;
       const box = svg.getBoundingClientRect(), perPixel = (amp ? 150 : 200) / (box.height * (GH - 2 * PAD) / GH);
-      const x0 = e.clientX, y0 = e.clientY, t0 = read(layer, q.time), l0 = q.level ? read(layer, q.level) : 0, merge = 'env' + tag + c.dataset.point + '#' + gesture;
+      const x0 = e.clientX, y0 = e.clientY, t0 = read(layer, q.time), at = envGeometry(tag).pts[+c.dataset.point], l0 = at.level, merge = 'env' + tag + c.dataset.point + '#' + gesture;
       const move = ev => {
         let t = Math.round(t0 + (ev.clientX - x0) / 2); if (t > 0 && t < 4) t = t0 > 2 ? 0 : 4;
         const lv = l0 - (ev.clientY - y0) * perPixel;
+        if (at.off) t = Math.max(4, t); // a segment that is dragged gets the shortest time, so that it takes part
         apply('Change ' + q.name, p => { const r = P.set(p, layer, q.time, t); return q.level ? P.set(r, layer, q.level, lv) : r; }, merge);
       };
       const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); gesture++; };

@@ -65,6 +65,13 @@ const ok = (name, cond, info) => { console.log((cond ? '  ok   ' : '  FAIL ') + 
   await page.mouse.move(c.x + 40, c.y + 20); await page.mouse.move(c.x + 90, c.y + 45); await page.mouse.up();
   const dec = await page.locator('input[aria-label="Dec1 level"]').first().inputValue(), dt = await page.locator('input[aria-label="Dec1 time"]').first().inputValue();
   ok('envelope point can be dragged', dec !== '100%' && dt !== '0.00s' && await undos() === n1 + 1, [dec, dt]);
+  const ys = () => page.$$eval('#pe-g33 circle', c => c.map(n => +n.getAttribute('cy')));
+  let y = await ys();
+  ok('attack segments with time 0 do not bend the graph', y[1] === y[0] && y[2] === y[0] && y[3] > y[0], y);
+  const a2 = await page.locator('#pe-g33 circle').nth(1).boundingBox();
+  await page.mouse.move(a2.x + a2.width / 2, a2.y + a2.height / 2); await page.mouse.down(); await page.mouse.move(a2.x + a2.width / 2, a2.y + 30); await page.mouse.up();
+  y = await ys();
+  ok('dragging one makes it take part', y[1] > y[0] && y[2] === y[1] && await page.locator('input[aria-label="Att2 time"]').first().inputValue() === '0.02s', y);
   await shot('5-envelopes');
   await page.click('[data-tab=mod]'); await page.locator('.pe-card:has(h4:text-is("LFO1")) select').first().selectOption('5'); await shot('6-modulators');
   await page.click('[data-tab=out]'); await shot('7-output');
