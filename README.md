@@ -104,7 +104,7 @@ A program can use keymaps, samples and an effect from its file. If the K2000 doe
 - The K2000 does not keep the sound of its samples when you set the power to off. KurzFiler finds this condition and can send the samples again. The old objects stay in the K2000. Delete them there if you do not need them.
 - If you stop a transfer, an incomplete sample can stay in the K2000. KurzFiler tells you its number. Delete it on the K2000.
 
-This function is new. We used only a simulated K2000 for its tests.
+This function is new. We did a test with a K2000 that has OS 3.87. KurzFiler found the missing objects of a program and sent them. We did the other tests with a simulated K2000.
 
 ### Edit programs that are in a K2000
 
