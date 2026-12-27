@@ -134,7 +134,7 @@ KurzFiler reads the keymaps, the effects and the data about the samples from the
 - **Read them from the K2000 through MIDI**: This is slow. One second of a mono sample at 44.1 kHz is approximately 52 seconds of MIDI data. OS 3.87 also does not send one low bit of each value. The difference is very small.
 - **Save without these samples**: The file does not contain the samples.
 
-The K2000 does not send samples that have copy protection. If the file cannot contain an object, KurzFiler tells you before it saves the file. We did the tests of this function with a simulated K2000 only.
+The K2000 does not send samples that have copy protection. If the file cannot contain an object, KurzFiler tells you before it saves the file. On a real K2000 with OS 3.87, KurzFiler saved a program with a sample that it read through MIDI. The program operated correctly when we loaded the file again. We used only a simulated K2000 for the test of samples from a .KRZ file.
 
 | Keymap view | Dark mode |
 |---|---|
