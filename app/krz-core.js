@@ -568,8 +568,11 @@
     }
   }
 
-  /** Parse a .krz/.k25/.k26 file. Returns {objects: Map(hash -> object), warnings: [], header} */
-  function parseKRZ(u8) {
+  /**
+   * Parse a .krz/.k25/.k26 file. Returns {objects: Map(hash -> object), warnings: [], header}
+   * objectsOnly: do not read the sound of the samples. Then u8 can be only the first part of the file, and the samples keep their positions in it.
+   */
+  function parseKRZ(u8, { objectsOnly = false } = {}) {
     if (!(u8 instanceof Uint8Array)) u8 = new Uint8Array(u8);
     const warnings = [];
     if (u8.length < 36 || u8[0] !== 0x50 || u8[1] !== 0x52 || u8[2] !== 0x41 || u8[3] !== 0x4d)
@@ -589,6 +592,7 @@
       r.pos = pos - block - 4;
       block = r.i32(); pos = r.pos;
     }
+    if (objectsOnly) return { objects, warnings: [...new Set(warnings)], header: { osize, rest } };
     // sample data
     const samples = [...objects.values()].filter(o => o instanceof KSample).sort((a, b) => a.hash - b.hash);
     for (const s of samples) {

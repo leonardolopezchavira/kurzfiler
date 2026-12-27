@@ -163,6 +163,34 @@ This function has these limits:
 
 This function is new. We did a test with a K2000 that has OS 3.87. A file with copied programs operated correctly.
 
+### Library
+
+The library shows the programs of all the Kurzweil files in a folder and its subfolders. Use it to find a program when you do not know its file.
+
+![The library shows the programs of many files](docs/screenshot-library.png)
+
+1. Click **Library**.
+2. Click **Select Folder** and select the folder with your files. KurzFiler reads the files. It does not change them.
+3. Type a part of the name of a program or a file.
+4. Click a program to see its files.
+5. Double-click the program, or click **Open**. KurzFiler opens the file and selects the program.
+
+The second column shows what each program needs:
+
+- **Built-in sounds**: The program uses only sounds that each K2000 has.
+- **A size, for example "43 KB of samples"**: The program uses samples that are in the same file.
+- **Needs another ROM**: The program uses an optional sound ROM that your K2000 does not have. To select the ROMs that you have, click **Sound ROMs**.
+- **Something missing**: The program uses keymaps or samples that are not in its file, or the sound of a sample is not complete.
+- **K2500 or K2600**: The program is for one of these instruments.
+
+KurzFiler hides the programs that do not play fully. To see them, click their group on the left, or clear **Hide what will not play**. KurzFiler does not examine the effects of the programs.
+
+Many files contain the same programs. KurzFiler shows such programs one time. They have the same name and the same data, and their samples have the same size. To see each copy, clear **Hide repeats**.
+
+KurzFiler keeps the results on your Mac. When you open the library again after a start, KurzFiler reads only new and changed files. To do this at a different time, click **Look for New Files**.
+
+This function is new. The library is only in the Mac application, not in a web browser.
+
 ### Hear changes on a K2000
 
 ![The bar below the editor shows the connection](docs/screenshot-live.png)
@@ -289,6 +317,9 @@ xattr -dr com.apple.quarantine /Applications/KurzFiler.app
 | `app/keymap-editor.js` | The user interface of the keymap editor. |
 | `app/k2-sample.js` | The points of a sample and the zero crossings. It operates in Node and in a web browser. |
 | `app/sample-editor.js` | The user interface of the sample editor. |
+| `app/k2-library.js` | Finds what each program needs, and finds the programs that are the same. It operates in Node and in a web browser. |
+| `app/library-scan.js` | Reads the programs of all the files in a folder and keeps the results. |
+| `app/library-panel.js` | The user interface of the library. |
 | `app/index.html`, `app.js`, `app.css` | The user interface. It also operates in a web browser. To use it in a web browser, open `app/index.html`. In a web browser, the application downloads files. It does not show save dialogs. |
 | `app/main.js`, `app/preload.js` | The Electron shell. It controls the window, the Mac menus, the file dialogs and the file associations. |
 | `build/package.py` | This script makes `KurzFiler.app` from the official Electron macOS arm64 runtime. It also adds an ad-hoc signature to the application. |
@@ -321,7 +352,7 @@ To start the application from the source code, install Electron. Then type `elec
 
 The tests compare the results of this application with the results of the original KurzFiler. The test harness `test/Ref.java` operates the original KurzFiler classes without a user interface. The script `difftest.js` compares their output with the output of this application. Where possible, it compares the files byte by byte.
 
-Twelve tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `keymaptest.js` does tests of the keymap functions. `keymapeditortest.js` operates the keymap editor in a web browser. `copytest.js` does tests of the copy function. `twofilestest.js` operates two files side by side in a web browser. `sampletest.js` does tests of the sample functions. `sampleeditortest.js` operates the sample editor in a web browser. `livetest.js`, `livepaneltest.js`, `synthtest.js` and `sendtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
+Fourteen tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `keymaptest.js` does tests of the keymap functions. `keymapeditortest.js` operates the keymap editor in a web browser. `copytest.js` does tests of the copy function. `twofilestest.js` operates two files side by side in a web browser. `sampletest.js` does tests of the sample functions. `sampleeditortest.js` operates the sample editor in a web browser. `librarytest.js` does tests of the library functions. `librarypaneltest.js` operates the library in a web browser. `livetest.js`, `livepaneltest.js`, `synthtest.js` and `sendtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
 
 ```sh
 node test/programtest.js
@@ -329,10 +360,12 @@ node test/livetest.js
 node test/keymaptest.js
 node test/copytest.js
 node test/sampletest.js
+node test/librarytest.js
 node test/editortest.js    # Playwright for Node is necessary
 node test/keymapeditortest.js # Playwright for Node is necessary
 node test/twofilestest.js  # Playwright for Node is necessary
 node test/sampleeditortest.js # Playwright for Node is necessary
+node test/librarypaneltest.js # Playwright for Node is necessary
 node test/livepaneltest.js # Playwright for Node is necessary
 node test/synthtest.js     # Playwright for Node is necessary
 node test/sendtest.js      # Playwright for Node is necessary

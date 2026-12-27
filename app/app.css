@@ -448,3 +448,34 @@ body.editing .sidebar, body.editing .listpane, body.editing .inspector { display
 .se-time { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; } .se-zero { display: flex; gap: 4px; }
 .se-snap { margin-top: 8px; }
 #sampleeditor [hidden] { display: none; }
+
+/* library */
+.tb-library { display: none; align-items: center; gap: 8px; flex: none; min-width: 0; }
+body.browsing .tb-library { display: flex; }
+.tb-library .tb-file { margin-left: 8px; } #lib-folder { overflow: hidden; text-overflow: ellipsis; max-width: 36vw; margin-left: 4px; }
+body.browsing .tb-list, body.browsing #st-file, body.browsing #st-dirty, body.browsing .toolbar > .btn, body.browsing .savebox, body.browsing .sidebar, body.browsing .listpane, body.browsing .inspector { display: none; }
+.library { grid-column: 1 / -1; min-width: 0; min-height: 0; display: grid; grid-template-columns: 232px minmax(0, 1fr) 316px; }
+.library[hidden] { display: none; }
+.lib-side { background: var(--side); border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+.lib-side .typelist { margin-bottom: 14px; }
+.lib-side .typelist li { height: auto; padding: 0; } .lib-side .typelist li:hover { background: none; }
+.lib-side .typelist button { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 12px; border: 0; border-radius: 6px; background: none; text-align: left; }
+.lib-side .typelist button:hover { background: rgba(127, 140, 130, .14); }
+.lib-side .typelist button.on { background: var(--accent); color: var(--on-accent); font-weight: 600; } .lib-side .typelist button.on .n { color: inherit; }
+.lib-side .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-errors { background: none; border: 0; padding: 4px 12px 10px; text-align: left; color: var(--muted); text-decoration: underline; } .lib-errors:hover { color: var(--text); }
+.lib-i { width: 14px; height: 14px; flex: none; color: var(--muted); } .lib-i .full { fill: currentColor; }
+.need-rom .lib-i, [data-lib-need=rom] .lib-i { color: var(--accent-line); } .need-opt .lib-i, .need-part .lib-i, [data-lib-need=opt] .lib-i, [data-lib-need=part] .lib-i, .lib-why .lib-i { color: var(--warn); }
+.lib-side button.on .lib-i, .objects tr.sel .lib-i { color: inherit; }
+.lib-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.lib-main .search { width: 260px; flex: 0 1 260px; min-width: 120px; } .lib-check { display: flex; align-items: center; gap: 7px; white-space: nowrap; } .lib-check input { margin: 0; }
+.lib-main .objects .l-need { width: 27%; } .lib-main .objects .l-layers { width: 74px; } .lib-main .objects .l-file { width: 23%; } .lib-main .objects .l-copies { width: 84px; }
+.lib-main .objects tr.space td { padding: 0; border: 0; } .lib-main .objects tbody tr.space:hover td { background: none; }
+.lib-info { border-left: 1px solid var(--line); overflow: auto; padding: 16px 20px; min-height: 0; } .lib-info .btn.edit { margin-bottom: 14px; }
+.lib-why { display: flex; gap: 8px; margin: 0 0 14px; color: var(--muted); } .lib-why .lib-i { margin-top: 2px; }
+.lib-file { display: block; width: calc(100% + 16px); margin: 0 -8px 2px; padding: 4px 8px; border: 0; border-radius: 6px; background: none; text-align: left; } .lib-file:hover { background: rgba(127, 140, 130, .14); }
+.lib-file b { display: block; font-weight: 400; } .lib-file small { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; } .lib-file + .actions { margin-top: 8px; }
+.lib-badlist { margin: 0; padding: 0; list-style: none; } .lib-badlist li { padding: 5px 0; border-bottom: 1px solid var(--line-soft); overflow-wrap: anywhere; } .lib-badlist b { font-weight: 500; } .lib-badlist small { display: block; color: var(--muted); font-size: 12px; }
+@media (max-width: 1180px) { .library { grid-template-columns: 208px minmax(0, 1fr) 264px; } .lib-main .list-head { padding: 0 14px; } #lib-count { display: none; } }
+/* no space for the files of the program: a double-click opens it */
+@media (max-width: 1080px) { .library { grid-template-columns: 208px minmax(0, 1fr); } .lib-info { display: none; } #lib-count { display: inline; } }

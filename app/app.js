@@ -24,7 +24,8 @@
     read: (path) => native.readFile(path),
     title: (t) => native.setTitle(t),
     menu: (states) => native.updateMenu(states),
-    recent: (p) => native.addRecent(p)
+    recent: (p) => native.addRecent(p),
+    library: native.libraryScan ? { load: () => native.libraryLoad(), choose: () => native.libraryChoose(), scan: f => native.libraryScan(f), onProgress: cb => native.onLibraryProgress(cb), show: p => native.showInFinder(p) } : null
   } : {
     native: false,
     open(kind, multi) {
@@ -47,7 +48,8 @@
     read: null,
     title(t) { document.title = (t.dirty ? '• ' : '') + t.title + ' — KurzFiler'; },
     menu() { },
-    recent() { }
+    recent() { },
+    library: null
   };
   function download(name, data) {
     const url = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }));
@@ -524,7 +526,22 @@
   }
   const editing = () => editor.isOpen() || keymapEditor.isOpen() || sampleEditor.isOpen();
   const commitEditors = () => { sampleEditor.commit(); keymapEditor.commit(); editor.commit(); };
-  const closeEditors = () => { sampleEditor.close(); keymapEditor.close(); editor.close(); };
+  const closeEditors = () => { sampleEditor.close(); keymapEditor.close(); editor.close(); library.close(); };
+
+  // ------------------------------------------------------------------ library
+  /** It takes the place of the list of objects, and only when no editor is open. */
+  const library = window.createLibrary($('#library'), {
+    toolbar: $('#toolbar'), host: host.library, toast: (...a) => toast(...a), dialog: (...a) => dialog(...a), fmtBytes,
+    /** opens a file and selects one of its programs */
+    async open(path, id) {
+      if (!await askSaveChanges('opening another file')) return;
+      let f; try { f = await host.read(path); } catch (e) { return alertBox('Could not open the file', `<p><b>${esc(baseName(path))}</b></p><p>The file is not there any more, or KurzFiler cannot read it. Click <b>Look for New Files</b>.</p>`); }
+      await openFiles([f]); if (state.path !== f.path) return;
+      const h = K.makeHash(id, K.T_PROGRAM); if (!state.objects.has(h)) return;
+      state.filter = 'all'; state.search = ''; at('search').value = ''; select([h]); at('tablewrap').focus();
+    },
+    changed() { document.body.classList.toggle('browsing', library.isOpen()); syncCommands(); if (!library.isOpen()) at('tablewrap').focus(); }
+  });
 
   // the connection to a K2000: update() tells it about every change, also about undo and redo
   const live = window.createLivePanel($('#livebar'), {
@@ -1007,7 +1024,8 @@
     midiSettings: { enabled: () => !live.busy(), run: () => live.settings() },
     openFromSynth: { enabled: () => !live.busy(), run: () => live.openFromSynth() },
     saveToSynth: { enabled: () => editor.isOpen() && !sampleEditor.isOpen() && !live.busy(), run: () => live.saveToSynth() },
-    closeEditor: { enabled: editing, run: () => (sampleEditor.isOpen() ? sampleEditor : keymapEditor.isOpen() ? keymapEditor : editor).close() },
+    library: { enabled: () => !!host.library && !library.isOpen() && !live.busy(), run: () => { stopAudio(); return library.open(); } },
+    closeEditor: { enabled: () => editing() || library.isOpen(), run: () => (library.isOpen() ? library : sampleEditor.isOpen() ? sampleEditor : keymapEditor.isOpen() ? keymapEditor : editor).close() },
     newProgram: {
       enabled: () => true, run: () => {
         editor.commit();
@@ -1055,6 +1073,7 @@
       enabled: () => true, run: () => alertBox('KurzFiler Help', `<dl class="stat" style="grid-template-columns:auto 1fr">
         <dt>Open</dt><dd style="text-align:left">Open a .krz, .k25 or .k26 file. To join files, select more than one.</dd>
         <dt>Open from K2000</dt><dd style="text-align:left">Shows the programs from 200 thru 999 in your K2000. Select one to edit it. Then click Save to K2000 to save it in the K2000 or in a file.</dd>
+        <dt>Library</dt><dd style="text-align:left">Finds programs in all the Kurzweil files of a folder. Type a part of the name. KurzFiler shows what each program needs, and hides programs that your K2000 cannot play fully. Double-click a program to open its file.</dd>
         <dt>Save</dt><dd style="text-align:left">The Save button is at the top right. Click the arrow adjacent to it to see the other save functions.</dd>
         <dt>Import</dt><dd style="text-align:left">Adds WAV, AIFF or IFF audio as samples, or adds the objects of other Kurzweil files. The Fill Mode sets the numbers.</dd>
         <dt>Add Second File</dt><dd style="text-align:left">Shows two files side by side. Drag programs, keymaps or samples from one file to the other. KurzFiler also copies the objects that they use. Click the arrow adjacent to a program to see its layers. Drag a layer to a program to add it there. The commands are for the file that you clicked last.</dd>
@@ -1152,7 +1171,8 @@
   }
   // while a program is edited, the list is hidden, so commands for the selected objects are off
   const EDITOR_COMMANDS = new Set(['new', 'open', 'revert', 'import', 'save', 'saveAs', 'undo', 'redo', 'fileInfo', 'fillMode', 'about', 'help', 'closeEditor', 'newProgram', 'duplicateProgram', 'live', 'midiSettings', 'openFromSynth', 'saveToSynth']);
-  const isEnabled = cmd => (!editing() || EDITOR_COMMANDS.has(cmd)) && !!commands[cmd].enabled();
+  const LIBRARY_COMMANDS = new Set(['new', 'open', 'about', 'help', 'closeEditor', 'openFromSynth']);
+  const isEnabled = cmd => (!library.isOpen() || LIBRARY_COMMANDS.has(cmd)) && (!editing() || EDITOR_COMMANDS.has(cmd)) && !!commands[cmd].enabled();
   function syncCommands() {
     const states = {};
     for (const k in commands) states[k] = isEnabled(k);
@@ -1164,7 +1184,7 @@
 
   // ------------------------------------------------------------------ fallback HTML menu (browser only)
   const MENU = [
-    ['File', [['new', 'New', '⌘N'], ['open', 'Open…', '⌘O'], ['openFromSynth', 'Open from K2000…', '⇧⌘O'], ['revert', 'Revert'], ['import', 'Import…', '⌘I'], '-', ['remap', 'Remap IDs…'], '-', ['addSecond', 'Add Second File'], ['closeFile', 'Close This File'], '-', ['save', 'Save', '⌘S'], ['saveAs', 'Save As…', '⇧⌘S'], ['saveToSynth', 'Save to K2000…'], ['saveSelected', 'Save Selected…'], ['exportWav', 'Export Samples as WAV…', '⌘E'], '-', ['fileInfo', 'File Information', '⌘J']]],
+    ['File', [['new', 'New', '⌘N'], ['open', 'Open…', '⌘O'], ['openFromSynth', 'Open from K2000…', '⇧⌘O'], ['library', 'Library'], ['revert', 'Revert'], ['import', 'Import…', '⌘I'], '-', ['remap', 'Remap IDs…'], '-', ['addSecond', 'Add Second File'], ['closeFile', 'Close This File'], '-', ['save', 'Save', '⌘S'], ['saveAs', 'Save As…', '⇧⌘S'], ['saveToSynth', 'Save to K2000…'], ['saveSelected', 'Save Selected…'], ['exportWav', 'Export Samples as WAV…', '⌘E'], '-', ['fileInfo', 'File Information', '⌘J']]],
     ['Edit', [['undo', 'Undo', '⌘Z'], ['redo', 'Redo', '⇧⌘Z'], '-', ['delete', 'Delete', '⌫'], ['copyToOther', 'Copy to Other File'], '-', ['selectAll', 'Select All', '⌘A'], ['deselect', 'Deselect', '⌘D'], ['selectDependants', 'Select Dependants', '⌘↓'], ['selectUsers', 'Select Users', '⌘↑']]],
     ['Object', [['rename', 'Rename', '↩'], '-', 'Sample', ['setRoot', 'Set Root Key…', '⌘R'], ['guessRoot', 'Guess Root from Name'], ['altStart', 'AltStart to SampleEnd'], ['play', 'Play Sample', 'Space'], ['editSample', 'Edit Sample', '⌘T'], '-', 'Keymap', ['editKeymap', 'Edit Keymap', '⌘K'], ['newKeymap', 'New Keymap'], ['duplicateKeymap', 'Duplicate Keymap'], ['compact', 'Compact Keymap'], ['velosplit', 'New Velocity Split Keymap…'], '-', 'Program', ['editProgram', 'Edit Program', '⌘P'], ['newProgram', 'New Program', '⇧⌘N'], ['duplicateProgram', 'Duplicate Program'], ['live', 'Hear on K2000', '⌘L'], ['midiSettings', 'MIDI Settings…'], ['newDrumset', 'New Drumset…'], ['newInstrument', 'New Instrument…']]],
     ['Options', [['fillMode', 'Fill Mode…']]],
@@ -1297,6 +1317,7 @@
       if (k === 'a' && !inField) { e.preventDefault(); run('selectAll'); return; }
       if (map[k]) { e.preventDefault(); run(map[k]); return; }
     }
+    if (library.isOpen()) return library.key(e);
     if (editing()) { if (e.key === 'Escape') { e.preventDefault(); run('closeEditor'); } else if (e.key === ' ' && sampleEditor.isOpen() && !e.target.matches('input, select, button')) { e.preventDefault(); sampleEditor.togglePlay(); } return; }
     if (inField) return;
     if (mod && e.key === 'ArrowDown') { e.preventDefault(); run('selectDependants'); return; }
@@ -1350,6 +1371,6 @@
   }
 
   // expose for automated tests
-  window.kf = { get state() { return state; }, docs, activate, run, commands, openFiles, importFiles, K, editor, keymapEditor, sampleEditor, live };
+  window.kf = { get state() { return state; }, docs, activate, run, commands, openFiles, importFiles, K, editor, keymapEditor, sampleEditor, live, library };
   update();
 })();
