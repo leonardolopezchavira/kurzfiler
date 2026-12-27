@@ -779,24 +779,24 @@
     },
     about: {
       enabled: () => true, run: () => alertBox('About KurzFiler', `<div class="about"><div class="empty-mark">K</div><b style="font-size:16px">KurzFiler for macOS</b><br><small>Version 2.1 · native Apple Silicon</small>
-        <p>Manages files for Kurzweil K2000, K2500 and K2600 instruments, and edits K2000 programs.</p>
-        <p><small>A modern re-creation of KurzFiler by Marc Halbrügge and Sven Thoennissen (2001–2008).<br>Free software under the GNU General Public License, version 3 or later.</small></p></div>`)
+        <p>KurzFiler is a file manager for the Kurzweil K2000, K2500 and K2600 instruments. It also edits K2000 programs.</p>
+        <p><small>It is a new version of KurzFiler by Marc Halbrügge and Sven Thoennissen (2001–2008).<br>Free software under the GNU General Public License, version 3 or later.</small></p></div>`)
     },
     help: {
       enabled: () => true, run: () => alertBox('KurzFiler Help', `<dl class="stat" style="grid-template-columns:auto 1fr">
-        <dt>Open</dt><dd style="text-align:left">Open a .krz, .k25 or .k26 file. Choose several to join them into one.</dd>
-        <dt>Open from K2000</dt><dd style="text-align:left">Shows the programs in 200 to 999 of your K2000. Choose one to edit it. Save puts it back, or saves it to a new number or a file.</dd>
-        <dt>Import</dt><dd style="text-align:left">Add WAV, AIFF or IFF audio as samples, or add the objects of other Kurzweil files. Numbering follows the Fill Mode.</dd>
-        <dt>Edit Program</dt><dd style="text-align:left">Double-click a K2000 program. Drag a slider, or type a value and press Return. The arrow keys change a value step by step, with Shift by 10. Press Escape to go back.</dd>
+        <dt>Open</dt><dd style="text-align:left">Open a .krz, .k25 or .k26 file. To join files, select more than one.</dd>
+        <dt>Open from K2000</dt><dd style="text-align:left">Shows the programs from 200 thru 999 in your K2000. Select one to edit it. Then click Save to save it in the K2000 or in a file.</dd>
+        <dt>Import</dt><dd style="text-align:left">Adds WAV, AIFF or IFF audio as samples, or adds the objects of other Kurzweil files. The Fill Mode sets the numbers.</dd>
+        <dt>Edit Program</dt><dd style="text-align:left">Double-click a K2000 program. Drag a slider, or type a value and push Return. Push an arrow key to change a value by one step. Hold Shift to change it by 10 steps. Push Esc to close the editor.</dd>
         <dt>New Program</dt><dd style="text-align:left">Makes a program with one layer that plays keymap 1, and opens it.</dd>
-        <dt>Hear on K2000</dt><dd style="text-align:left">While you edit a program, KurzFiler sends each change to a copy in your K2000 through MIDI. The copy uses a free program number from 999 down.</dd>
-        <dt>Rename</dt><dd style="text-align:left">Double-click the name of a keymap or sample, or press Return. Names are limited to 16 characters.</dd>
-        <dt>New Instrument</dt><dd style="text-align:left">Select samples: each is placed at its root key and the gaps between them are filled. Set the root keys first.</dd>
-        <dt>New Drumset</dt><dd style="text-align:left">Select samples: one per key from C0 upward, at original pitch.</dd>
-        <dt>Velocity Split</dt><dd style="text-align:left">Select keymaps and choose which one plays at each of the 8 velocity levels.</dd>
-        <dt>Compact Keymap</dt><dd style="text-align:left">Combines all samples of a keymap into one multi-root sample (KCompact).</dd>
-        <dt>Save As</dt><dd style="text-align:left">Choose K2000, K2500 or K2600. Newer program features are removed for older instruments.</dd>
-        <dt>Space</dt><dd style="text-align:left">Play the selected sample.</dd></dl>`)
+        <dt>Hear on K2000</dt><dd style="text-align:left">While you edit a program, KurzFiler sends each change through MIDI to a copy in your K2000. The copy gets the highest free number from 900 thru 999.</dd>
+        <dt>Rename</dt><dd style="text-align:left">Double-click the name of a keymap or sample, or push Return. A name can have a maximum of 16 characters.</dd>
+        <dt>New Instrument</dt><dd style="text-align:left">Makes a keymap and a program from the selected samples. Each sample plays at its root key and at the adjacent keys. Set the root keys first.</dd>
+        <dt>New Drumset</dt><dd style="text-align:left">Makes a keymap and a program from the selected samples. Each sample gets one key. The first key is C0. The pitch of the samples does not change.</dd>
+        <dt>Velocity Split</dt><dd style="text-align:left">Select keymaps. Then select the keymap that plays at each of the 8 velocity levels.</dd>
+        <dt>Compact Keymap</dt><dd style="text-align:left">Puts all the samples of a keymap into one sample with many root keys (KCompact).</dd>
+        <dt>Save As</dt><dd style="text-align:left">Select K2000, K2500 or K2600. KurzFiler removes the program functions that an older instrument does not have.</dd>
+        <dt>Space</dt><dd style="text-align:left">Plays the selected sample.</dd></dl>`)
     }
   };
 

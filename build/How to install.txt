@@ -7,20 +7,20 @@ REQUIREMENTS
 
 INSTALLATION
 Apple did not notarize this application. Thus, macOS stops the application
-the first time that you open it. Do the procedure that follows.
+the first time that you open it. Do this procedure to open it.
 
 1. Drag KurzFiler.app onto the Applications shortcut in this window.
 2. Eject the KurzFiler disk.
 3. Open the Applications folder. Double-click KurzFiler.app.
    macOS shows a message. Click "Done".
 4. Open System Settings > Privacy & Security.
-5. Scroll down to the KurzFiler message. Click "Open Anyway".
-6. Type your password to confirm.
+5. Find the message about KurzFiler. Click "Open Anyway".
+6. If macOS tells you to type your password, type it.
 
 After this procedure, KurzFiler opens correctly. When you double-click a
 .krz, .k25 or .k26 file, the file opens in KurzFiler.
 
-As an alternative to steps 3 to 6, type this command in Terminal:
+As an alternative to steps 3 thru 6, type this command in Terminal:
    xattr -dr com.apple.quarantine /Applications/KurzFiler.app
 
 OPERATION
@@ -34,11 +34,29 @@ OPERATION
   2. Select the samples.
   3. Select Object > New Instrument or Object > New Drumset.
 - To save a file for an instrument, use Save As. Select K2000 (.krz),
-  K2500 (.k25) or K2600 (.k26). When you save a file for an older
-  instrument, KurzFiler removes the program functions that the older
-  instrument does not have.
+  K2500 (.k25) or K2600 (.k26). An older instrument does not have all the
+  program functions. KurzFiler removes these functions when you save a
+  file for that instrument.
 - To play the selected sample, push the Space bar.
 - To play a key of a keymap, click the key.
+
+PROGRAM EDITOR (K2000 ONLY)
+- To make a new program, click New Program.
+- To edit a program, double-click it. Drag a slider, or type a value and
+  push the Return key.
+
+CONNECTION TO A K2000
+CAUTION: SAVE THE DATA IN THE K2000 MEMORY TO A DISK BEFORE YOU USE THESE
+FUNCTIONS. KURZFILER WRITES DATA TO THIS MEMORY.
+
+You must have a MIDI interface. Connect it to the MIDI In and MIDI Out
+connectors of the K2000. Then set the K2000 to Program mode.
+- To hear your changes on the K2000, open a program and click
+  Hear on K2000.
+- To edit a program that is in the K2000, click From K2000. Select the
+  program and click Open.
+- To save a program in the K2000, click Save to K2000. Select a new
+  program number, or select Replace program.
 
 LICENSE
 This program is free software under the GNU GPL v3 or a later version.
