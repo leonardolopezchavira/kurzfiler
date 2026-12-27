@@ -7,7 +7,7 @@
   const KEY = 'kf-midi';
   const LIKELY = /um-?one/i;      // chosen without a question if it is there
 
-  /** host: { program(): the program in the editor or null, objects(): Map, dialog, toast } */
+  /** host: { program(): the program in the editor or null, objects(): Map, dialog, toast, openPrograms(list), saveFile(program), savedToSynth(), opened(), sync() } */
   window.createLivePanel = function (el, host) {
     const cfg = { out: null, in: null, channel: 1, dev: 0, reselect: true, note: 'C4', repeat: false, accepted: false, saved: null };
     try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { }
@@ -17,6 +17,9 @@
     let state = 'off', detail = '', last = null, missing = [], checked = null, finding = false;
     let places = new Map();         // "type.id" in the file -> the id in the K2000, if it is another one
     let sounding = null, held = false, noteTimer = null, repeatTimer = null;
+    let busy = '';                  // what is going on with the K2000 besides the live connection
+    let origins = new Map();        // hash of a program in this document -> what the K2000 has: { id, name, inRam, data }
+    let names = new Map();          // "type.id" -> name of a keymap or effect in the K2000 that this document uses
     const log = [];
     const addLog = t => { log.push(new Date().toLocaleTimeString('en-GB') + '  ' + t); if (log.length > 400) log.shift(); };
     const isOn = () => !!session;
@@ -42,7 +45,7 @@
     // ---------------------------------------------------------------- start and stop
     async function toggle() {
       if (session) return stop();
-      if (starting) return;
+      if (starting || busy) return;
       starting = true;
       try { await start(); } catch (e) { state = 'stopped'; detail = e.message; } finally { starting = false; render(); }
     }
@@ -57,23 +60,148 @@
         if (!r) return;
         cfg.accepted = true; store();
       }
-      await access();
-      if (!ports(midi.outputs).length || !ports(midi.inputs).length) throw new Error('No MIDI interface was found. Connect it, and then start again.');
-      out = pick(midi.outputs, cfg.out); input = pick(midi.inputs, cfg.in);
-      if (!out || !input) { if (!await settings()) return; out = pick(midi.outputs, cfg.out); input = pick(midi.inputs, cfg.in); if (!out || !input) return; }
-      await Promise.all([out.open(), input.open()]);
-      if (!host.program()) return; // the editor was closed in the meantime
+      if (!await connect() || !host.program()) return; // the editor was closed in the meantime
       addLog('Start: out "' + out.name + '", in "' + input.name + '", channel ' + cfg.channel + ', SysEx ID ' + cfg.dev + (cfg.reselect ? ', selects again after each change' : ''));
-      const s = session = new X.Session({
-        send: b => out.send(b), dev: cfg.dev, channel: cfg.channel - 1, reselect: cfg.reselect, saved: cfg.saved, log: addLog,
+      const s = session = newSession({
         status: (st, d) => { state = st; detail = d || ''; if (st === 'stopped' && session === s) { session = null; release(); } render(); },
-        sent: () => { if (cfg.repeat) { clearTimeout(repeatTimer); repeatTimer = setTimeout(playAgain, 250); } },
-        store: v => { cfg.saved = v; store(); }
+        sent: () => { if (cfg.repeat) { clearTimeout(repeatTimer); repeatTimer = setTimeout(playAgain, 250); } }
       });
-      input.onmidimessage = e => { if (e.data[0] === 0xf0) s.receive(e.data); };
       last = null; checked = null; missing = []; places = new Map(); state = 'searching'; detail = '';
       follow();
     }
+    /** opens the ports; false if the user did not choose them */
+    async function connect() {
+      await access();
+      if (!ports(midi.outputs).length || !ports(midi.inputs).length) throw new Error('No MIDI interface was found. Connect it, and then start again.');
+      out = pick(midi.outputs, cfg.out); input = pick(midi.inputs, cfg.in);
+      if (!out || !input) { if (!await settings()) return false; out = pick(midi.outputs, cfg.out); input = pick(midi.inputs, cfg.in); if (!out || !input) return false; }
+      await Promise.all([out.open(), input.open()]);
+      return true;
+    }
+    function newSession(more) {
+      // a program that is open here as an original must not be used as the copy
+      const mine = cfg.saved && [...origins.values()].some(o => o.id === cfg.saved.id);
+      const s = new X.Session(Object.assign({
+        send: b => out.send(b), dev: cfg.dev, channel: cfg.channel - 1, reselect: cfg.reselect, saved: mine ? null : cfg.saved, log: addLog,
+        status() { }, store: v => { cfg.saved = v; store(); }
+      }, more));
+      input.onmidimessage = e => { if (e.data[0] === 0xf0) s.receive(e.data); };
+      return s;
+    }
+    /** runs a job with the live connection, or with one that lasts only for this job */
+    async function withSession(text, fn) {
+      if (busy || starting) return;
+      busy = text; render(); host.sync();
+      let s = session;
+      try {
+        if (!s) { if (!await connect()) return; addLog('Start: out "' + out.name + '", in "' + input.name + '", SysEx ID ' + cfg.dev); s = newSession(); }
+        return await fn(s);
+      } finally {
+        if (s && s !== session) { s.stop(); if (!session && input) input.onmidimessage = null; }
+        busy = ''; render(); host.sync();
+      }
+    }
+    const message = e => e.message === 'stopped' ? 'The connection to the K2000 stopped.' : e.message;
+
+    // ---------------------------------------------------------------- programs that are in the K2000
+    const FIRST_BANK = 2, LAST_BANK = 9;
+    const layersOf = i => Math.max(1, Math.round((i.size - 48) / 224));
+    /** shows the programs in 200 to 999, and gives the chosen ones to the host */
+    async function openFromSynth() {
+      let chosen = null;
+      try {
+        chosen = await withSession('Reading programs from the K2000…', async s => {
+          const ids = await choose(s); if (!ids || !ids.length) return null;
+          const list = [];
+          for (const id of ids) {
+            busy = `Reading program ${id} (${list.length + 1} of ${ids.length})…`; render(); if (!host.program()) host.toast(busy);
+            const r = await s.loadProgram(id), p = new K.KProgram(K.makeHash(id, K.T_PROGRAM), r.name, null);
+            p.segs = r.segs;
+            if (!X.same(X.programBytes(p), r.data)) { addLog('Program ' + id + ' cannot be written back the same'); throw new Error('Program ' + id + ' has data that KurzFiler does not know, so it was not opened.'); }
+            const objects = [];
+            if (!P.whyNotEditable(p)) for (const [type, n] of needs(p, new Map())) { const i = await s.describe(type, n); if (i.size) objects.push([type + '.' + n, i.name.trimEnd()]); }
+            list.push({ program: p, origin: { id, name: r.name, inRam: r.inRam, data: r.data }, objects });
+          }
+          return list;
+        });
+      } catch (e) { addLog(message(e)); return host.dialog('Could not read from the K2000', `<p>${esc(message(e))}</p>`, [{ label: 'OK', primary: true }]); }
+      if (!chosen || !await host.openPrograms(chosen.map(c => c.program))) return;
+      if (session && chosen.some(c => c.origin.id === session.slot)) stop(); // this copy is an original now
+      origins = new Map(chosen.map(c => [c.program.hash, c.origin])); names = new Map(chosen.flatMap(c => c.objects));
+      host.opened();
+    }
+    /** the list of programs; it fills while the banks are read. Returns the chosen numbers. */
+    async function choose(s) {
+      const all = []; let gone = false;
+      const answer = host.dialog('Open from K2000', `<input class="tf" type="search" id="ks-find" placeholder="Search by name or number" spellcheck="false" autocomplete="off" aria-label="Search">
+        <select multiple size="16" id="ks-list" aria-label="Programs in the K2000"></select><p class="hint" id="ks-state" role="status"></p>
+        <p class="hint">Hold ⌘ to choose more than one. The programs open as a new document. Nothing changes in the K2000.</p>`,
+        [{ label: 'Cancel', cancel: true }, { label: 'Open', primary: true, collect: b => [...$('#ks-list', b).selectedOptions].map(o => +o.value) }], (b, d) => {
+          const list = $('#ks-list', b), find = $('#ks-find', b), open = $('#dlg-buttons .primary', d);
+          const sync = () => { open.disabled = !list.selectedOptions.length; };
+          const show = () => {
+            const q = find.value.trim().toLowerCase(), was = new Set([...list.selectedOptions].map(o => o.value)), top = list.scrollTop, banks = new Map();
+            for (const i of all) if (!q || i.name.toLowerCase().includes(q) || String(i.id).startsWith(q)) { const k = Math.floor(i.id / 100) * 100; banks.set(k, (banks.get(k) || []).concat(i)); }
+            list.innerHTML = [...banks].map(([k, l]) => `<optgroup label="${k} to ${k + 99}">${l.map(i => { const n = layersOf(i), copy = cfg.saved && cfg.saved.id === i.id && cfg.saved.name === i.name; return `<option value="${i.id}">${i.id}  ${esc(i.name.padEnd(16)).replace(/ /g, '\u00a0')}\u00a0\u00a0${n} layer${n === 1 ? '' : 's'}${copy ? ' · copy made by KurzFiler' : i.inRam ? '' : ' · built in'}</option>`; }).join('')}</optgroup>`).join('');
+            for (const o of list.options) o.selected = was.has(o.value);
+            list.scrollTop = top; sync();
+          };
+          find.addEventListener('input', show); list.addEventListener('change', sync);
+          list.addEventListener('dblclick', e => { if (e.target.tagName === 'OPTION') open.click(); });
+          list.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (!open.disabled) open.click(); } });
+          sync();
+          (async () => {
+            const text = $('#ks-state', b);
+            try {
+              for (let bank = FIRST_BANK; bank <= LAST_BANK && !gone; bank++) {
+                text.textContent = `Reading ${bank * 100} to ${bank * 100 + 99}…`;
+                const more = await s.list(X.TYPE.PROGRAM, bank); if (gone) return;
+                if (more.length) { all.push(...more); show(); }
+              }
+              if (!gone) text.textContent = all.length ? all.length + ' programs in 200 to 999.' : 'The K2000 has no programs in 200 to 999.';
+            } catch (e) { if (!gone) { text.textContent = message(e); text.classList.add('ks-error'); } }
+          })();
+        });
+      const r = await answer; gone = true;
+      return Array.isArray(r) ? r : null;
+    }
+    /** asks where the program of the editor must go, and saves it there */
+    async function saveToSynth() {
+      const p = host.program(); if (!p) return;
+      const known = origins, origin = known.get(p.hash);
+      try {
+        await withSession('Looking for a free program number…', async s => {
+          const list = needs(p), r = await find(list, s), data = X.programBytes(moved(p, r.found)), free = await s.firstFree(Math.max(200, origin ? origin.id : 200)) || await s.firstFree(200);
+          if (free === null && !origin) throw new Error('The K2000 has no free program number from 200 to 999.');
+          const radio = (v, on, label, note) => `<label class="radio"><input type="radio" name="ks-to" value="${v}" ${on ? 'checked' : ''}><span><b>${label}</b><small>${note}</small></span></label>`;
+          const replace = origin && origin.inRam;
+          const to = await host.dialog('Save to K2000', `<p>Where do you want to save <b>${esc(p.name)}</b>?</p>
+            ${free === null ? '' : radio('new', true, `To a new program number <input class="tf" type="number" id="ks-id" min="200" max="999" value="${free}" aria-label="Program number">`, origin ? `Program ${origin.id} stays as it is.` : 'Your other programs stay as they are.')}
+            ${replace ? radio('replace', free === null, `Replace program ${origin.id} “${esc(origin.name)}”`, 'The version that is in the K2000 now is lost. KurzFiler first sends a test copy to a free number from 999 down, and that copy stays there.') : ''}
+            ${origin ? radio('file', free === null && !replace, 'To a .KRZ file on this Mac', 'The file has only the program. Its keymaps, samples and effects stay in the K2000.') : ''}
+            ${r.problems.length ? `<p class="ks-error">The program can sound wrong in the K2000:</p><ul>${r.problems.map(x => '<li>' + esc(x) + '</li>').join('')}</ul>` : ''}
+            <p class="hint">The K2000 keeps programs in its battery memory. Save them to a disk there as a backup.</p>`,
+            [{ label: 'Cancel', cancel: true }, { label: 'Save', primary: true, collect: b => { const c = $('input[name=ks-to]:checked', b).value; return { to: c, id: c === 'new' ? +$('#ks-id', b).value : 0 }; } }],
+            b => { const n = $('#ks-id', b); if (n) n.addEventListener('focus', () => { $('input[value=new]', b).checked = true; }); const c = $('input[name=ks-to]:checked', b); if (c) c.focus(); });
+          if (!to) return;
+          if (to.to === 'file') return host.saveFile(p);
+          const id = to.to === 'replace' ? origin.id : to.id;
+          if (!(Number.isInteger(id) && id >= 200 && id <= 999)) throw new Error('The program number must be 200 to 999.');
+          busy = `Saving program ${id} in the K2000. Do not switch it off…`; render();
+          await s.saveProgram(id, p.name, data, to.to === 'replace' ? origin : null);
+          if (cfg.saved && cfg.saved.id === id) { cfg.saved = null; store(); } // this number belongs to the user now
+          known.set(p.hash, { id, name: X.asciiName(p.name) || 'KurzFiler', inRam: true, data });
+          if (s !== session) for (const m of X.selectProgram(cfg.channel - 1, id)) out.send(m);
+          host.toast('Saved as program ' + id + ' in the K2000');
+          host.savedToSynth();
+        });
+      } catch (e) { addLog(message(e)); host.dialog('Not saved in the K2000', `<p>${esc(message(e))}</p>`, [{ label: 'OK', primary: true }]); }
+    }
+    /** true if the K2000 has this version of the program */
+    function isInSynth(p) { const o = origins.get(p.hash); return !!o && o.name === p.name && !P.whyNotEditable(p) && X.same(o.data, X.programBytes(p)); }
+    /** another document was opened, or its objects got other numbers */
+    function forget() { origins = new Map(); names = new Map(); }
+
     function stop() {
       if (!session) return;
       const slot = session.slot, kept = session.have;
@@ -97,9 +225,10 @@
 
     // ---------------------------------------------------------------- objects that the program needs
     /** [[type, id, kind, name in this file or null], ...] */
-    function needs(p) {
+    function needs(p, objects) {
+      objects = objects || host.objects();
       const need = new Map(), [k1, stereo, k2] = P.LAYER_FIELDS.keymap;
-      const add = (type, id, kind, hash) => { if (id) { const o = host.objects().get(hash); need.set(type + '.' + id, [type, id, kind, o ? X.asciiName(o.name) : null]); } };
+      const add = (type, id, kind, hash) => { if (id) { const o = objects.get(hash); need.set(type + '.' + id, [type, id, kind, o ? X.asciiName(o.name) : null]); } };
       for (let l = 0; l < p.numLayers(); l++) {
         if (!P.usesKeymap(P.get(p, l, P.ALGORITHM))) continue;
         for (const fd of P.get(p, l, stereo) ? [k1, k2] : [k1]) { const id = P.get(p, l, fd); add(X.TYPE.KEYMAP, id, 'Keymap', K.makeHash(id, K.T_KEYMAP)); }
@@ -131,7 +260,7 @@
       return { found, problems };
     }
     /** the program with the numbers that its keymaps and effect have in the K2000; the file is not changed */
-    function moved(p) {
+    function moved(p, places) {
       if (!places.size) return p;
       const [k1, , k2] = P.LAYER_FIELDS.keymap, fx = P.PROGRAM_FIELDS.effect[0];
       const put = (l, fd, id, value) => { if (id !== undefined && value !== undefined) p = P.set(p, l, fd, value); };
@@ -151,7 +280,7 @@
         if (!last) return;
         p = last; render();
       } else if (finding) return; // the newest program is sent when the objects are found
-      let data; try { data = X.programBytes(moved(p)); } catch (e) { stop(); state = 'stopped'; detail = e.message; render(); return; }
+      let data; try { data = X.programBytes(moved(p, places)); } catch (e) { stop(); state = 'stopped'; detail = e.message; render(); return; }
       s.follow(p.name, data);
     }
 
@@ -196,6 +325,7 @@
       return banks.size === 1 ? `. It uses the objects that are loaded in bank ${[...banks][0] * 100}.` : '. It uses objects that are loaded in other banks.';
     }
     function statusText() {
+      if (busy) return busy;
       const n = session && session.slot;
       switch (state) {
         case 'searching': return 'Looking for a free program number and the keymaps in the K2000…';
@@ -205,7 +335,7 @@
       }
       return detail || 'Play the program on your K2000 while you edit it.';
     }
-    el.innerHTML = `<button class="btn small" type="button" data-cmd="live" id="lv-main"></button><i class="lv-dot"></i><span id="lv-text" role="status"></span><span id="lv-missing"></span><span class="tb-flex"></span>
+    el.innerHTML = `<button class="btn small" type="button" data-cmd="live" id="lv-main"></button><button class="btn small" type="button" data-cmd="saveToSynth" id="lv-save">Save to K2000…</button><i class="lv-dot"></i><span id="lv-text" role="status"></span><span id="lv-missing"></span><span class="tb-flex"></span>
       <button class="btn small" type="button" id="lv-hold"></button><input type="text" class="pe-val" id="lv-note" aria-label="Note" spellcheck="false" autocomplete="off">
       <label class="lv-repeat"><input type="checkbox" id="lv-repeat"> Play after each change</label><button class="btn small" type="button" data-cmd="midiSettings">MIDI Settings…</button>`;
     function render() {
@@ -213,6 +343,7 @@
       el.dataset.state = on ? state : state === 'stopped' ? 'stopped' : 'off';
       $('#lv-main', el).textContent = on ? 'Stop' : 'Hear on K2000';
       $('#lv-main', el).classList.toggle('primary', !on);
+      $('#lv-main', el).disabled = !!busy; $('#lv-save', el).disabled = !!busy;
       const t = $('#lv-text', el), text = statusText(); if (t.textContent !== text) { t.textContent = text; t.title = text; }
       const m = $('#lv-missing', el); m.hidden = !missing.length;
       m.innerHTML = missing.length ? `<button class="btn small" type="button" id="lv-why">${missing.length === 1 ? '1 object does' : missing.length + ' objects do'} not match…</button>` : '';
@@ -241,6 +372,6 @@
     });
     window.addEventListener('pagehide', () => { if (session) stop(); });
 
-    return { follow, toggle, settings, isOn, render, log: () => log.slice() };
+    return { follow, toggle, settings, isOn, render, openFromSynth, saveToSynth, isInSynth, forget, busy: () => !!busy, nameOf: (type, id) => names.get(type + '.' + id), log: () => log.slice() };
   };
 })();

@@ -61,7 +61,7 @@ function buildMenu() {
     },
     {
       label: 'File', submenu: [
-        cmd('New', 'new', 'CmdOrCtrl+N'), cmd('Open…', 'open', 'CmdOrCtrl+O'), { label: 'Open Recent', submenu: recentItems },
+        cmd('New', 'new', 'CmdOrCtrl+N'), cmd('Open…', 'open', 'CmdOrCtrl+O'), cmd('Open from K2000…', 'openFromSynth', 'Shift+CmdOrCtrl+O'), { label: 'Open Recent', submenu: recentItems },
         cmd('Revert to Saved', 'revert'), { type: 'separator' },
         cmd('Import…', 'import', 'CmdOrCtrl+I'), cmd('Remap IDs…', 'remap'), { type: 'separator' },
         { role: 'close', label: 'Close Window' },
@@ -87,7 +87,7 @@ function buildMenu() {
         cmd('Compact Keymap', 'compact'), cmd('New Velocity Split Keymap…', 'velosplit'),
         { type: 'separator' }, { label: 'Program', enabled: false },
         cmd('Edit Program', 'editProgram', 'CmdOrCtrl+P'), cmd('New Program', 'newProgram', 'Shift+CmdOrCtrl+N'), cmd('Duplicate Program', 'duplicateProgram'),
-        cmd('Hear on K2000', 'live', 'CmdOrCtrl+L'), cmd('MIDI Settings…', 'midiSettings'),
+        cmd('Hear on K2000', 'live', 'CmdOrCtrl+L'), cmd('Save to K2000…', 'saveToSynth'), cmd('MIDI Settings…', 'midiSettings'),
         cmd('New Drumset…', 'newDrumset'), cmd('New Instrument…', 'newInstrument')
       ]
     },

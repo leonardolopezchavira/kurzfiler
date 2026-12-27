@@ -9,6 +9,7 @@ KurzFiler for macOS can do these tasks:
 - Make programs and keymaps from these samples.
 - Make and edit K2000 programs.
 - Send the program to a K2000 through MIDI while you edit it, so that you hear each change.
+- Open the programs that are in a K2000, edit them and save them there again.
 
 ![KurzFiler shows a sample and its waveform](docs/screenshot-sample.png)
 
@@ -84,6 +85,31 @@ KurzFiler copies the program to a free program number in the K2000. It starts at
 - If the K2000 does not have a keymap or effect that the program uses, KurzFiler shows a message.
 - If the K2000 selects a different program, set **PChgType** to Extended or Kurzweil on its MIDI XMIT page.
 
+### Edit programs that are in a K2000
+
+![The list of the programs in a K2000](docs/screenshot-from-k2000.png)
+
+You can edit a program that is in your K2000 but not on your Mac. We tested this function only with a simulated K2000. **Save the memory of your K2000 to a disk before you use it.**
+
+1. Connect MIDI In and MIDI Out of the K2000. Set the K2000 to Program mode.
+2. Click **From K2000**. KurzFiler shows the programs in 200 to 999.
+3. Select a program and click **Open**. To open more than one program, hold Command.
+4. Edit the program. To hear the changes, click **Hear on K2000**.
+5. Click **Save to K2000** below the editor. Then select where to save the program:
+   - **To a new program number**: The original program stays as it is. This is the usual selection.
+   - **Replace program**: The new version replaces the original program.
+   - **To a .KRZ file on this Mac**: The file contains only the program. The keymaps, samples and effects stay in the K2000.
+
+When you replace a program, KurzFiler does these checks:
+
+- It makes sure that the K2000 still has the program that KurzFiler read. If the program changed, KurzFiler does not replace it.
+- It sends a copy of the new version to a free number from 999 down and reads the copy back.
+- It replaces the program and reads it back. If there is an error, KurzFiler writes the original program again.
+
+To go back to the original after you replaced it, undo your changes and replace the program again. You can do this until you open a different document.
+
+You cannot replace a program that is built into the K2000. Save it to a new number.
+
 | Keymap view | Dark mode |
 |---|---|
 | ![Keymap view](docs/screenshot-keymap.png) | ![Dark mode](docs/screenshot-dark.png) |
@@ -117,8 +143,8 @@ xattr -dr com.apple.quarantine /Applications/KurzFiler.app
 |---|---|
 | `app/krz-core.js` | The file-format library. It reads and writes K2x00 files, imports and exports audio, and does all the operations on objects. It has no dependencies. It operates in Node and in a web browser. |
 | `app/k2-program.js` | The settings of K2000 programs: names, ranges, displayed values, algorithms and functions. It also has the operations that change a program. It operates in Node and in a web browser. |
-| `app/k2-sysex.js` | The MIDI System Exclusive messages of the K2000, and the session that keeps a copy of the program in the instrument. It operates in Node and in a web browser. |
-| `app/live-panel.js` | The bar that connects the program editor to a K2000. |
+| `app/k2-sysex.js` | The MIDI System Exclusive messages of the K2000, and the session that keeps a copy of the program in the instrument. The session also lists, reads and saves programs. It operates in Node and in a web browser. |
+| `app/live-panel.js` | The bar that connects the program editor to a K2000, and the windows that open programs from it and save them there. |
 | `app/program-editor.js` | The user interface of the program editor. |
 | `app/index.html`, `app.js`, `app.css` | The user interface. It also operates in a web browser. To use it in a web browser, open `app/index.html`. In a web browser, the application downloads files. It does not show save dialogs. |
 | `app/main.js`, `app/preload.js` | The Electron shell. It controls the window, the Mac menus, the file dialogs and the file associations. |

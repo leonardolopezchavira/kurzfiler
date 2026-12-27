@@ -1,5 +1,5 @@
 // Test of the K2000 messages and of the live connection, with a simulated K2000: node test/livetest.js
-const X = require('../app/k2-sysex.js'), P = require('../app/k2-program.js'), Fake = require('./fake-k2000.js');
+const X = require('../app/k2-sysex.js'), P = require('../app/k2-program.js'), K = require('../app/krz-core.js'), Fake = require('./fake-k2000.js');
 let fail = 0;
 const ok = (name, cond, info) => { console.log((cond ? '  ok   ' : '  FAIL ') + name + (cond || info === undefined ? '' : ' — ' + JSON.stringify(info))); if (!cond) fail++; };
 const hex = a => Array.from(a, b => b.toString(16).padStart(2, '0')).join(' ');
@@ -88,6 +88,33 @@ const count = (k, w) => k.log.filter(x => x.startsWith(w)).length;
     f.log.length = 0; d = P.set(d, 30, field('pitch', 'fine'), 7); c.follow(d.name, X.programBytes(d)); await settled(c);
     ok('a change in its last layer is one LOAD', count(f, 'LOAD') === 1 && count(f, 'WRITE') === 0 && X.same(f.full(132, 999), X.programBytes(d)));
     const sv = c.stored.pop(); c.stop(); const c2 = connect(f, { saved: sv }); c2.follow(d.name, X.programBytes(d)); await settled(c2); ok('its copy is found again', c2.slot === 999); c2.stop(); }
+
+  // programs that are in the K2000
+  {
+    const f = new Fake(); let big = P.newProgram(304, 'Drums'); for (let i = 0; i < 6; i++) big = P.addLayer(big);
+    big = P.set(big, 6, field('pitch', 'fine'), 9); const B = X.programBytes(big);
+    f.put(132, 1, 'Factory', bytes, false); f.put(132, 200, 'Lead', bytes); f.put(132, 299, 'Last', bytes); f.put(132, 304, 'Drums', B); f.put(133, 200, 'A Keymap', bytes); f.put(132, 800, 'Built in', bytes, false);
+    let c = connect(f); const all = []; for (let b = 2; b < 10; b++) all.push(...await c.list(132, b));
+    ok('the programs of 200 to 999 are listed', JSON.stringify(all.map(i => [i.id, i.name, i.size, i.inRam])) === JSON.stringify([[200, 'Lead', 272, true], [299, 'Last', 272, true], [304, 'Drums', 1616, true], [800, 'Built in', 272, false]]), all);
+    ok('listing only asks for banks', f.log.every(l => l.startsWith('DIRBANK')), f.log);
+    f.noBanks = true; c = connect(f); const one = await c.list(132, 2); f.noBanks = false;
+    ok('without DIRBANK, each number is asked', one.map(i => i.id).join() === '200,299' && count(f, 'DIR 132') === 100, one);
+    const load = async id => { const r = await c.loadProgram(id), p = new K.KProgram(K.makeHash(id, 36), r.name, null); p.segs = r.segs; return [r, p]; };
+    let [r, q] = await load(304);
+    ok('a large program is read and gives the same bytes again', X.same(X.programBytes(q), B) && X.same(r.data, B) && !P.whyNotEditable(q) && q.numLayers() === 7);
+    ok('unused parts are left out, as in a file', q.body().length < B.length && X.same(new K.KProgram(q.hash, '', q.body()).body(), q.body()));
+    ok('a small one too', X.same(X.programBytes((await load(200))[1]), bytes));
+    const edited = X.programBytes(P.set(q, 0, field('pitch', 'fine'), 33)), fails = async p => { try { await p; return null; } catch (e) { return e.message; } }, at = id => f.get(132, id) && f.full(132, id);
+    await c.saveProgram(await c.firstFree(304), 'Drums 2', edited); ok('it can be saved to a free number', X.same(at(305), edited) && X.same(at(304), B) && f.get(132, 305).name === 'Drums 2' && !f.get(132, 999));
+    ok('a number that is in use is refused', /is "Lead"/.test(await fails(c.saveProgram(200, 'x', edited))) && f.get(132, 200).name === 'Lead');
+    f.breakWrites = 304; f.breaks = 1; let m = await fails(c.saveProgram(304, 'Drums', edited, r));
+    ok('if a replacement goes wrong, the original comes back', /original version again/.test(m) && X.same(at(304), B) && X.same(at(999), edited), m);
+    f.breaks = 9; m = await fails(c.saveProgram(304, 'Drums', edited, r)); ok('and the user is told if that is not possible', /may be incomplete/.test(m) && /program 999/.test(m), m); f.breakWrites = 0; f.put(132, 304, 'Drums', B);
+    f.editing = 304; m = await fails(c.saveProgram(304, 'Drums', edited, r)); ok('a program that is open on the K2000 is not replaced', /own editor/.test(m) && X.same(at(304), B), m); f.editing = null;
+    await c.saveProgram(304, 'Drums', edited, r); ok('a program can be replaced', X.same(at(304), edited) && f.get(132, 304).name === 'Drums');
+    m = await fails(c.saveProgram(304, 'Drums', B, r)); ok('but not if it changed in the K2000 since it was read', /not the one that KurzFiler read/.test(m) && X.same(at(304), edited), m);
+    f.damage = true; r = (await load(200))[0]; m = await fails(connect(f).saveProgram(200, 'Lead', edited, r)); ok('a bad test copy leaves the original alone', X.same(at(200), bytes) && count(f, 'WRITE 132 200') === 0, m);
+  }
 
   // problems
   const bad = async (setup, text) => { const f = new Fake(); setup(f); const c = connect(f); c.follow(p.name, bytes); const r = await settled(c); return r[0] === 'stopped' && r[1].includes(text) ? null : r; };

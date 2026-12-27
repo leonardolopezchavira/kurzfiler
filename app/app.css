@@ -341,3 +341,11 @@ body.editing .sidebar, body.editing .listpane, body.editing .inspector, body.edi
 .lv-check small { display: block; color: var(--faint); font-size: 11px; }
 .lv-log summary { color: var(--muted); font-size: 12px; }
 .lv-log textarea { width: 100%; margin-top: 6px; font: 11px/1.45 "SF Mono", ui-monospace, Menlo, monospace; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
+
+/* programs that are in the K2000 */
+#ks-list { width: 100%; margin: 8px 0 4px; font: 12.5px/1.5 "SF Mono", ui-monospace, Menlo, monospace; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; }
+#ks-list optgroup { color: var(--muted); font-style: normal; }
+#ks-list option { color: var(--text); padding: 1px 4px; }
+#ks-find { width: 100%; }
+#ks-id { width: 74px; display: inline-block; margin-left: 6px; }
+.ks-error { color: var(--danger); }

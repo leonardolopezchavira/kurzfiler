@@ -103,7 +103,7 @@
   function resetDoc(objects, path, name, format) {
     state.objects = objects; state.saved = objects; state.path = path; state.name = name; state.format = format || 'raw';
     state.undo = []; state.redo = []; state.sel.clear(); state.anchor = null; state.focusHash = null;
-    stopAudio(); editor.close(); update();
+    stopAudio(); editor.close(); live.forget(); update();
   }
 
   // ------------------------------------------------------------------ selection helpers
@@ -369,14 +369,34 @@
   // ------------------------------------------------------------------ program editor
   const editor = window.createProgramEditor($('#editor'), {
     objects: () => state.objects, change, toast: (...a) => toast(...a), dialog: (...a) => dialog(...a),
-    rename: (h, name) => renameObjects([[h, name]]),
+    rename: (h, name) => renameObjects([[h, name]]), synthName: (type, id) => live.nameOf(type, id),
     closed: () => { update(); if (state.focusHash !== null) scrollToHash(state.focusHash); $('#tablewrap').focus(); }
   });
 
   // the connection to a K2000: update() tells it about every change, also about undo and redo
   const live = window.createLivePanel($('#livebar'), {
     program: () => editor.isOpen() ? state.objects.get(editor.hash()) || null : null,
-    objects: () => state.objects, toast: (...a) => toast(...a), dialog: (...a) => dialog(...a)
+    objects: () => state.objects, toast: (...a) => toast(...a), dialog: (...a) => dialog(...a),
+    /** programs that were read from the K2000 become a new document */
+    async openPrograms(list) {
+      if (!await askSaveChanges('opening programs from the K2000')) return false;
+      resetDoc(new Map(list.map(p => [p.hash, p])), null, 'From K2000', 'raw');
+      return true;
+    },
+    opened() {
+      const l = objList(); toast('Opened ' + (l.length === 1 ? 'program ' + l[0].id : l.length + ' programs') + ' from the K2000');
+      if (l.length !== 1) return update();
+      select([l[0].hash]); if (editor.open(l[0].hash)) update();
+    },
+    sync: () => syncCommands(),
+    async saveFile(p) {
+      const path = await host.save((p.name.trim() || 'Program').replace(/[\/\\:]/g, '-') + '.krz', 'krz'); if (!path) return;
+      if (state.objects.size === 1) return writeDoc(path, 'krz');
+      try { if (await host.write(path, K.writeKRZ([p], 'krz'))) toast('Saved ' + baseName(path)); }
+      catch (e) { alertBox('Could not save', `<p>${esc(e.message)}</p>`); }
+    },
+    /** nothing is lost any more if the K2000 has every program of a document that came from it */
+    savedToSynth() { if (!state.path && objList().every(o => o instanceof K.KProgram && live.isInSynth(o))) state.saved = state.objects; update(); }
   });
 
   // ------------------------------------------------------------------ dialogs
@@ -529,6 +549,7 @@
           [{ label: 'Cancel', cancel: true }, { label: 'Remap', primary: true, collect: b => +$('input', b).value }]);
         if (!r || r < 1 || r > 999) return;
         change('Remap IDs', m => { const n = K.remapIDs(m, r); m.clear(); for (const [h, o] of n) m.set(h, o); });
+        live.forget();
         state.sel.clear(); update();
       }
     },
@@ -701,8 +722,10 @@
     editProgram: {
       enabled: () => selected().length === 1 && selected()[0] instanceof K.KProgram, run: () => { stopAudio(); if (editor.open(selected()[0].hash)) update(); }
     },
-    live: { enabled: () => editor.isOpen(), run: () => live.toggle() },
-    midiSettings: { enabled: () => editor.isOpen(), run: () => live.settings() },
+    live: { enabled: () => editor.isOpen() && !live.busy(), run: () => live.toggle() },
+    midiSettings: { enabled: () => !live.busy(), run: () => live.settings() },
+    openFromSynth: { enabled: () => !live.busy(), run: () => live.openFromSynth() },
+    saveToSynth: { enabled: () => editor.isOpen() && !live.busy(), run: () => live.saveToSynth() },
     closeEditor: { enabled: () => editor.isOpen(), run: () => editor.close() },
     newProgram: {
       enabled: () => true, run: () => {
@@ -750,6 +773,7 @@
     help: {
       enabled: () => true, run: () => alertBox('KurzFiler Help', `<dl class="stat" style="grid-template-columns:auto 1fr">
         <dt>Open</dt><dd style="text-align:left">Open a .krz, .k25 or .k26 file. Choose several to join them into one.</dd>
+        <dt>Open from K2000</dt><dd style="text-align:left">Shows the programs in 200 to 999 of your K2000. Choose one to edit it. Save to K2000 puts it back.</dd>
         <dt>Import</dt><dd style="text-align:left">Add WAV, AIFF or IFF audio as samples, or add the objects of other Kurzweil files. Numbering follows the Fill Mode.</dd>
         <dt>Edit Program</dt><dd style="text-align:left">Double-click a K2000 program. Drag a slider, or type a value and press Return. The arrow keys change a value step by step, with Shift by 10. Press Escape to go back.</dd>
         <dt>New Program</dt><dd style="text-align:left">Makes a program with one layer that plays keymap 1, and opens it.</dd>
@@ -842,7 +866,7 @@
     try { await c.run(); } catch (e) { console.error(e); alertBox('Something went wrong', `<p>${esc(e.message || e)}</p>`); }
   }
   // while a program is edited, the list is hidden, so commands for the selected objects are off
-  const EDITOR_COMMANDS = new Set(['new', 'open', 'revert', 'import', 'save', 'saveAs', 'undo', 'redo', 'fileInfo', 'fillMode', 'about', 'help', 'closeEditor', 'newProgram', 'duplicateProgram', 'live', 'midiSettings']);
+  const EDITOR_COMMANDS = new Set(['new', 'open', 'revert', 'import', 'save', 'saveAs', 'undo', 'redo', 'fileInfo', 'fillMode', 'about', 'help', 'closeEditor', 'newProgram', 'duplicateProgram', 'live', 'midiSettings', 'openFromSynth', 'saveToSynth']);
   const isEnabled = cmd => (!editor.isOpen() || EDITOR_COMMANDS.has(cmd)) && !!commands[cmd].enabled();
   function syncCommands() {
     const states = {};
@@ -854,9 +878,9 @@
 
   // ------------------------------------------------------------------ fallback HTML menu (browser only)
   const MENU = [
-    ['File', [['new', 'New', '⌘N'], ['open', 'Open…', '⌘O'], ['revert', 'Revert'], ['import', 'Import…', '⌘I'], '-', ['remap', 'Remap IDs…'], '-', ['save', 'Save', '⌘S'], ['saveAs', 'Save As…', '⇧⌘S'], ['saveSelected', 'Save Selected…'], ['exportWav', 'Export Samples as WAV…', '⌘E'], '-', ['fileInfo', 'File Information', '⌘J']]],
+    ['File', [['new', 'New', '⌘N'], ['open', 'Open…', '⌘O'], ['openFromSynth', 'Open from K2000…', '⇧⌘O'], ['revert', 'Revert'], ['import', 'Import…', '⌘I'], '-', ['remap', 'Remap IDs…'], '-', ['save', 'Save', '⌘S'], ['saveAs', 'Save As…', '⇧⌘S'], ['saveSelected', 'Save Selected…'], ['exportWav', 'Export Samples as WAV…', '⌘E'], '-', ['fileInfo', 'File Information', '⌘J']]],
     ['Edit', [['undo', 'Undo', '⌘Z'], ['redo', 'Redo', '⇧⌘Z'], '-', ['delete', 'Delete', '⌫'], '-', ['selectAll', 'Select All', '⌘A'], ['deselect', 'Deselect', '⌘D'], ['selectDependants', 'Select Dependants', '⌘↓'], ['selectUsers', 'Select Users', '⌘↑']]],
-    ['Object', [['rename', 'Rename', '↩'], '-', 'Sample', ['setRoot', 'Set Root Key…', '⌘R'], ['guessRoot', 'Guess Root from Name'], ['altStart', 'AltStart to SampleEnd'], ['play', 'Play Sample', 'Space'], '-', 'Keymap', ['compact', 'Compact Keymap'], ['velosplit', 'New Velocity Split Keymap…'], '-', 'Program', ['editProgram', 'Edit Program', '⌘P'], ['newProgram', 'New Program', '⇧⌘N'], ['duplicateProgram', 'Duplicate Program'], ['live', 'Hear on K2000', '⌘L'], ['midiSettings', 'MIDI Settings…'], ['newDrumset', 'New Drumset…'], ['newInstrument', 'New Instrument…']]],
+    ['Object', [['rename', 'Rename', '↩'], '-', 'Sample', ['setRoot', 'Set Root Key…', '⌘R'], ['guessRoot', 'Guess Root from Name'], ['altStart', 'AltStart to SampleEnd'], ['play', 'Play Sample', 'Space'], '-', 'Keymap', ['compact', 'Compact Keymap'], ['velosplit', 'New Velocity Split Keymap…'], '-', 'Program', ['editProgram', 'Edit Program', '⌘P'], ['newProgram', 'New Program', '⇧⌘N'], ['duplicateProgram', 'Duplicate Program'], ['live', 'Hear on K2000', '⌘L'], ['saveToSynth', 'Save to K2000…'], ['midiSettings', 'MIDI Settings…'], ['newDrumset', 'New Drumset…'], ['newInstrument', 'New Instrument…']]],
     ['Options', [['fillMode', 'Fill Mode…']]],
     ['Help', [['help', 'KurzFiler Help'], ['about', 'About KurzFiler']]]
   ];
@@ -930,7 +954,7 @@
     // shortcuts handled by the native menu in the app; here for the browser version
     if (!host.native && mod && !e.altKey) {
       const k = e.key.toLowerCase();
-      const map = { n: e.shiftKey ? 'newProgram' : 'new', p: 'editProgram', o: 'open', s: e.shiftKey ? 'saveAs' : 'save', i: 'import', e: 'exportWav', z: e.shiftKey ? 'redo' : 'undo', y: 'redo', d: 'deselect', r: 'setRoot', j: 'fileInfo', l: 'live' };
+      const map = { n: e.shiftKey ? 'newProgram' : 'new', p: 'editProgram', o: e.shiftKey ? 'openFromSynth' : 'open', s: e.shiftKey ? 'saveAs' : 'save', i: 'import', e: 'exportWav', z: e.shiftKey ? 'redo' : 'undo', y: 'redo', d: 'deselect', r: 'setRoot', j: 'fileInfo', l: 'live' };
       if (k === 'a' && !inField) { e.preventDefault(); run('selectAll'); return; }
       if (map[k]) { e.preventDefault(); run(map[k]); return; }
     }
