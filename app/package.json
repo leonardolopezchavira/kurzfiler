@@ -1,7 +1,7 @@
 {
   "name": "kurzfiler",
   "productName": "KurzFiler",
-  "version": "2.4.1",
+  "version": "2.5.0",
   "description": "File manager and K2000 program editor for Kurzweil K2000, K2500 and K2600 instruments",
   "main": "main.js",
   "license": "GPL-3.0-or-later",
