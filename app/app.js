@@ -1073,7 +1073,7 @@
       enabled: () => true, run: () => alertBox('KurzFiler Help', `<dl class="stat" style="grid-template-columns:auto 1fr">
         <dt>Open</dt><dd style="text-align:left">Open a .krz, .k25 or .k26 file. To join files, select more than one.</dd>
         <dt>Open from K2000</dt><dd style="text-align:left">Shows the programs from 200 thru 999 in your K2000. Select one to edit it. Then click Save to K2000 to save it in the K2000 or in a file.</dd>
-        <dt>Library</dt><dd style="text-align:left">Finds programs in all the Kurzweil files of a folder. Type a part of the name. KurzFiler shows what each program needs, and hides programs that your K2000 cannot play fully. Double-click a program to open its file.</dd>
+        <dt>Library</dt><dd style="text-align:left">Finds programs in all the Kurzweil files of a folder. Type a part of the name. KurzFiler shows what each program needs, and hides programs that your K2000 cannot play fully. Double-click a program to open its file. Double-click a folder on the left to see its subfolders.</dd>
         <dt>Save</dt><dd style="text-align:left">The Save button is at the top right. Click the arrow adjacent to it to see the other save functions.</dd>
         <dt>Import</dt><dd style="text-align:left">Adds WAV, AIFF or IFF audio as samples, or adds the objects of other Kurzweil files. The Fill Mode sets the numbers.</dd>
         <dt>Add Second File</dt><dd style="text-align:left">Shows two files side by side. Drag programs, keymaps or samples from one file to the other. KurzFiler also copies the objects that they use. Click the arrow adjacent to a program to see its layers. Drag a layer to a program to add it there. The commands are for the file that you clicked last.</dd>

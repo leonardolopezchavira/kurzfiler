@@ -185,6 +185,8 @@ The second column shows what each program needs:
 
 KurzFiler hides the programs that do not play fully. To see them, click their group on the left, or clear **Hide what will not play**. KurzFiler does not examine the effects of the programs.
 
+To see only the programs in one folder, click the folder on the left. To see its subfolders, double-click the folder, or click the **›** symbol. To go back, click the **‹** button above the folder.
+
 Many files contain the same programs. KurzFiler shows such programs one time. They have the same name and the same data, and their samples have the same size. To see each copy, clear **Hide repeats**.
 
 KurzFiler keeps the results on your Mac. When you open the library again after a start, KurzFiler reads only new and changed files. To do this at a different time, click **Look for New Files**.

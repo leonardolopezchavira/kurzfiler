@@ -462,6 +462,10 @@ body.browsing .tb-list, body.browsing #st-file, body.browsing #st-dirty, body.br
 .lib-side .typelist button { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 12px; border: 0; border-radius: 6px; background: none; text-align: left; }
 .lib-side .typelist button:hover { background: rgba(127, 140, 130, .14); }
 .lib-side .typelist button.on { background: var(--accent); color: var(--on-accent); font-weight: 600; } .lib-side .typelist button.on .n { color: inherit; }
+.lib-side .lib-into { flex: none; width: 16px; margin: 0 -10px 0 -8px; text-align: center; font-size: 17px; line-height: 30px; color: var(--muted); border-radius: 5px; } .lib-side .on .lib-into { color: inherit; }
+.lib-side .lib-into[data-lib-into]:hover { background: rgba(127, 140, 130, .25); }
+.lib-up { flex: none; align-self: flex-start; max-width: 100%; height: 28px; margin-bottom: 4px; padding: 0 12px; border: 0; border-radius: 6px; background: none; color: var(--link, var(--muted)); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lib-up:hover { background: rgba(127, 140, 130, .14); }
+.lib-side .typelist:has(+ .lib-below) { margin-bottom: 0; } .lib-side .lib-below button { padding-left: 26px; }
 .lib-side .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-errors { background: none; border: 0; padding: 4px 12px 10px; text-align: left; color: var(--muted); text-decoration: underline; } .lib-errors:hover { color: var(--text); }
 .lib-i { width: 14px; height: 14px; flex: none; color: var(--muted); } .lib-i .full { fill: currentColor; }

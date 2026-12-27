@@ -5,7 +5,11 @@
   const $ = (s, el) => (el || document).querySelector(s);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = n => n.toLocaleString('en-US'), count = (n, one) => num(n) + ' ' + one + (n === 1 ? '' : 's');
-  const baseName = p => p.split('/').pop(), topOf = p => p.includes('/') ? p.slice(0, p.indexOf('/')) : '';
+  const baseName = p => p.split('/').pop(), dirOf = p => p.slice(0, Math.max(0, p.lastIndexOf('/')));
+  /** a folder of the library is its path. 'path/' is only the files directly in it; '' is the full library. */
+  const holds = (f, file) => !f || (f.endsWith('/') ? dirOf(file) === f.slice(0, -1) : file.startsWith(f + '/'));
+  /** the row below the folder at that a file belongs to: a subfolder, or the files directly in at */
+  const childOf = (at, file) => { const from = at ? at.length + 1 : 0, i = file.indexOf('/', from); return i < 0 ? at + '/' : file.slice(0, i); };
   const ROW = 34;               // the height of a row in px, as in app.css: only the rows on the screen are in the page
   const NEEDS = { rom: 'Built-in sounds', ram: 'Has samples', opt: 'Needs another ROM', part: 'Something missing', other: 'K2500 or K2600' };
   const PLAYS = ['rom', 'ram'];
@@ -25,11 +29,12 @@
     try { Object.assign(set, JSON.parse(localStorage.getItem('kf-library') || '{}')); } catch (e) { }
     const keep = () => { try { localStorage.setItem('kf-library', JSON.stringify(set)); } catch (e) { } };
     let shown = false, data = null, busy = null, fresh = false;    // busy: { done, all } while files are read
-    let text = '', need = null, folder = null, by = { col: 'name', dir: 1 };
+    let text = '', need = null, at = '', folder = '', by = { col: 'name', dir: 1 };
+    // at: the folder whose subfolders are on the left; folder: the filter, at or a row below it
     let all = [], base = [], rows = [], picked = null;             // all entries; those that match the text; those in the list; the selected entry
     const has = () => L.romBits(set.roms);
     const plays = (e, n = need) => n ? e.need === n : !set.hideBad || PLAYS.includes(e.need);
-    const inFolder = (e, f = folder) => f === null || e.copies.some(c => topOf(c.file) === f);
+    const inFolder = e => e.copies.some(c => holds(folder, c.file));
     const same = (a, b) => a && b && a.p === b.p && a.file === b.file;
     const needText = e => e.need === 'ram' ? host.fmtBytes(e.p.ram) + ' of samples' : NEEDS[e.need];
 
@@ -41,7 +46,13 @@
     const side = $('.lib-side', el), wrap = $('#lib-wrap', el), body = $('tbody', el), empty = $('.empty', el), info = $('.lib-info', el), field = $('#lib-search', el);
 
     // ---------------------------------------------------------------- what is in the list
-    function rebuild() { const old = picked; all = data ? L.entries(data.files, has(), !set.hideRepeats) : []; picked = old && all.find(e => e.copies.some(c => c.file === old.file && c.p.id === old.p.id)) || null; search(); }
+    function rebuild() {
+      const there = f => !!data && data.files.some(x => x.programs && x.programs.length && holds(f, x.path));
+      while (at && !there(at)) at = dirOf(at); // folders can go away
+      if (!there(folder) || !holds(at, folder)) folder = at;
+      const old = picked; all = data ? L.entries(data.files, has(), !set.hideRepeats) : []; picked = old && all.find(e => e.copies.some(c => c.file === old.file && c.p.id === old.p.id)) || null; search();
+    }
+    function enter(f) { at = folder = f; filter(); const b = $(f ? '[data-lib-up]' : '[data-lib-folder]', side); if (b) b.focus({ preventScroll: true }); }
     function search() { base = text.trim() ? all.filter(L.matcher(text)) : all; filter(); }
     function filter() {
       rows = L.sort(base.filter(e => plays(e) && inFolder(e)), by.col, by.dir);
@@ -71,17 +82,21 @@
     }
     function renderSide() {
       const here = base.filter(e => inFolder(e)), n = { all: 0 }; for (const e of here) { n[e.need] = (n[e.need] || 0) + 1; if (plays(e, null)) n.all++; }
-      const item = (kind, key, ic, label, c, on) => `<li><button type="button" data-lib-${kind}="${esc(key)}" class="${on ? 'on' : ''}" aria-pressed="${on}">${ic}<span class="t" title="${esc(label)}">${esc(label)}</span><span class="n">${num(c)}</span></button></li>`;
+      const item = (kind, key, ic, label, c, on, more = '') => `<li><button type="button" data-lib-${kind}="${esc(key)}" class="${on ? 'on' : ''}" aria-pressed="${on}">${ic}<span class="t" title="${esc(label)}">${esc(label)}</span><span class="n">${num(c)}</span>${more}</button></li>`;
       const needs = l => '<ul class="typelist">' + l.map(k => item('need', k, ICONS[k], NEEDS[k], n[k] || 0, need === k)).join('') + '</ul>';
-      const folders = new Map(); if (data) for (const f of data.files) if (f.programs && f.programs.length) folders.set(topOf(f.path), 0);
-      for (const e of base) if (plays(e)) for (const t of new Set(e.copies.map(c => topOf(c.file)))) folders.set(t, folders.get(t) + 1);
+      const folders = new Map(), deep = new Set(); // deep: the rows that have subfolders
+      if (data) for (const f of data.files) if (f.programs && f.programs.length && holds(at, f.path)) { const k = childOf(at, f.path); folders.set(k, 0); if (!k.endsWith('/') && dirOf(f.path) !== k) deep.add(k); }
+      let inAt = 0; for (const e of base) if (plays(e)) { const k = new Set(e.copies.filter(c => holds(at, c.file)).map(c => childOf(at, c.file))); if (k.size) inAt++; for (const f of k) folders.set(f, folders.get(f) + 1); }
+      const names = [...folders.keys()].sort((a, b) => a.endsWith('/') - b.endsWith('/') || a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' })), up = dirOf(at);
+      const row = f => item('folder', f, ICONS.folder, f.endsWith('/') ? 'Not in a subfolder' : baseName(f), folders.get(f), folder === f, deep.has(f) ? '<span class="lib-into" data-lib-into title="Show the subfolders">›</span>' : '<span class="lib-into"></span>');
       const bad = data ? data.files.filter(f => f.error).length : 0, focus = side.contains(document.activeElement) ? { ...document.activeElement.dataset } : null;
       side.innerHTML = !data ? '' : `<div class="side-title">Programs found</div><ul class="typelist">${item('need', '', ICONS.all, set.hideBad ? 'Ready to play' : 'All programs', n.all, !need)}</ul>
         <div class="side-title">What they need</div>${needs(PLAYS)}<div class="side-title">${set.hideBad ? 'Hidden: will not play fully' : 'Will not play fully'}</div>${needs(['opt', 'part', 'other'])}
-        ${folders.size > 1 ? '<div class="side-title">Folders</div><ul class="typelist">' + [...folders].map(([f, c]) => item('folder', f, ICONS.folder, f || 'Not in a subfolder', c, folder === f)).join('') + '</ul>' : ''}
+        ${at ? `<div class="side-title">Folders</div><button type="button" class="lib-up" data-lib-up title="Back to ${esc(up ? baseName(up) : 'all folders')}">‹ ${esc(up ? baseName(up) : 'All folders')}</button><ul class="typelist">${item('folder', at, ICONS.folder, baseName(at), inAt, folder === at, '<span class="lib-into"></span>')}</ul><ul class="typelist lib-below">${names.map(row).join('')}</ul>`
+          : folders.size > 1 || deep.size ? '<div class="side-title">Folders</div><ul class="typelist">' + names.map(row).join('') + '</ul>' : ''}
         <div class="side-spacer"></div>${bad ? `<button type="button" class="lib-errors" data-lib="errors">${count(bad, 'file')} not read</button>` : ''}
         <div class="lcd"><div class="lcd-row"><span>Files</span><b>${num(data.files.length)}</b></div><div class="lcd-row"><span>${set.hideRepeats ? 'Sounds' : 'Programs'}</span><b>${num(all.length)}</b></div><div class="lcd-row"><span>Ready</span><b>${num(all.filter(e => PLAYS.includes(e.need)).length)}</b></div></div>`;
-      if (focus) for (const k of ['libNeed', 'libFolder']) if (k in focus) { const b = [...side.querySelectorAll('button')].find(x => x.dataset[k] === focus[k]); if (b) b.focus({ preventScroll: true }); }
+      if (focus) for (const k of ['libNeed', 'libFolder', 'libUp']) if (k in focus) { const b = [...side.querySelectorAll('button')].find(x => x.dataset[k] === focus[k]); if (b) b.focus({ preventScroll: true }); }
     }
     function renderRows() {
       if (!shown) return;
@@ -113,7 +128,7 @@
       busy = { done: 0, all: 0 }; render();
       const before = data && data.folder === dir ? new Map(data.files.map(f => [f.path, f.time])) : null;
       try {
-        const next = await disk.scan(dir); data = next; busy = null; if (!before) { folder = null; picked = null; }
+        const next = await disk.scan(dir); data = next; busy = null; if (!before) { at = folder = ''; picked = null; }
         const changed = before ? next.files.filter(f => before.get(f.path) !== f.time).length : 0, gone = before ? [...before.keys()].filter(p => !next.files.some(f => f.path === p)).length : 0;
         if (!before || changed || gone) rebuild(); else render();
         if (!before) host.toast('Read ' + count(next.files.length, 'file'));
@@ -139,11 +154,19 @@
     // ---------------------------------------------------------------- events
     const act = e => { const b = e.target.closest('[data-lib]'); if (b && !b.disabled) actions[b.dataset.lib](); return !!b; };
     host.toolbar.addEventListener('click', act);
+    let clicked = null;           // the folder of the last click
     el.addEventListener('click', e => {
       if (act(e)) return;
       let b;
       if ((b = e.target.closest('[data-lib-need]'))) { need = b.dataset.libNeed || null; filter(); }
-      else if ((b = e.target.closest('[data-lib-folder]'))) { folder = folder === b.dataset.libFolder ? null : b.dataset.libFolder; filter(); }
+      else if ((b = e.target.closest('[data-lib-folder]'))) {
+        const f = b.dataset.libFolder, deep = !!b.querySelector('[data-lib-into]');
+        if (deep && (e.target.closest('[data-lib-into]') || (e.detail > 1 && f === clicked))) enter(f);   // the first click drew the list again, thus there is no dblclick event
+        else if (e.detail > 1 && f === clicked) { folder = f; filter(); }
+        else { folder = folder === f ? at : f; filter(); }
+        clicked = f;
+      }
+      else if (e.target.closest('[data-lib-up]')) enter(dirOf(at));
       else if ((b = e.target.closest('[data-lib-sort]'))) { const c = b.dataset.libSort; by = { col: c, dir: by.col === c ? -by.dir : 1 }; filter(); }
       else if ((b = e.target.closest('[data-lib-file]'))) open(b.dataset.libFile, +b.dataset.id);
       else if ((b = e.target.closest('[data-lib-near]'))) near(+b.dataset.libNear);
@@ -171,6 +194,8 @@
         const mod = e.metaKey || e.ctrlKey || e.altKey;
         if (e.key === 'Escape') { e.preventDefault(); if (e.target === field && field.value) { field.value = text = ''; search(); } else this.close(); }
         else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !mod && rows.length) { e.preventDefault(); const i = picked ? rows.findIndex(x => same(x, picked)) : -1; pick(rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]); }
+        else if (e.key === 'ArrowRight' && !mod && e.target.querySelector && e.target.querySelector('[data-lib-into]')) { e.preventDefault(); enter(e.target.dataset.libFolder); }
+        else if (e.key === 'ArrowLeft' && !mod && at && (e.target.dataset.libFolder !== undefined || e.target.dataset.libUp !== undefined)) { e.preventDefault(); enter(dirOf(at)); }
         else if (e.key === 'Enter' && e.target.dataset.libNear) near(+e.target.dataset.libNear);
         else if (e.key === 'Enter' && !e.target.closest('button, a')) { e.preventDefault(); actions.open(); }
       }
