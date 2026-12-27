@@ -48,7 +48,7 @@
 
   <div class="main">
     <aside class="sidebar" id="sidebar">
-      <div class="side-title">Objects</div>
+      <div class="side-title" id="side-title">Objects</div>
       <ul id="typelist" class="typelist"></ul>
       <div class="side-title">Numbers for new objects</div>
       <button class="fillbox" data-cmd="fillMode" id="fillbox" title="How imported objects are numbered"></button>
@@ -61,7 +61,9 @@
     </aside>
 
     <section class="listpane" id="listpane">
-      <div class="list-head"><h2 id="list-title">All Objects</h2><span class="tb-note" id="st-sel"></span><span class="tb-flex"></span>
+      <div class="list-head"><h2 id="list-title">All Objects</h2><span class="tb-note" id="st-edited" hidden>Edited</span><button class="btn icon close" type="button" data-cmd="closeFile" title="Close this file" aria-label="Close this file"><svg viewBox="0 0 20 20"><path d="m5.5 5.5 9 9m0-9-9 9"/></svg></button><i class="brk"></i>
+        <span class="tb-note" id="st-sel"></span><button class="btn small" type="button" data-cmd="copyToOther">Copy to Other File</button><span class="tb-flex"></span>
+        <button class="btn second" type="button" data-cmd="addSecond" title="Show two files side by side, to copy programs and layers">Add Second File</button>
         <label class="search"><svg viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5"/><path d="m12.5 12.5 4 4"/></svg><input id="search" type="search" placeholder="Filter objects" spellcheck="false" autocomplete="off"></label></div>
       <div class="table-wrap" id="tablewrap" tabindex="0">
         <table class="objects" id="objects">
@@ -77,7 +79,8 @@
         <div class="empty" id="empty">
           <div class="empty-mark">K</div>
           <h2>No file open</h2>
-          <p>Open a Kurzweil file (.krz, .k25, .k26), or drop files here.<br>Drop WAV or AIFF files to turn them into K2000 samples.</p>
+          <p class="two">Open a file here, or drag objects here from the other file.</p>
+          <p class="one">Open a Kurzweil file (.krz, .k25, .k26), or drop files here.<br>Drop WAV or AIFF files to turn them into K2000 samples.</p>
           <div class="empty-actions">
             <button class="btn primary" data-cmd="open">Open File…</button>
             <button class="btn" data-cmd="openFromSynth">Open from K2000…</button>
@@ -95,6 +98,7 @@
 
   <section class="livebar" id="livebar" aria-label="K2000 connection" hidden></section>
 
+  <div class="dragged" id="dragged"></div>
   <div class="dropzone" id="dropzone"><div>Drop to open or import</div></div>
   <div class="toasts" id="toasts"></div>
 </div>
@@ -107,6 +111,7 @@
 <script src="program-editor.js"></script>
 <script src="k2-objects.js"></script>
 <script src="k2-keymap.js"></script>
+<script src="k2-copy.js"></script>
 <script src="keymap-editor.js"></script>
 <script src="k2-sysex.js"></script>
 <script src="live-panel.js"></script>

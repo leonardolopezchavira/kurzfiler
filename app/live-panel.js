@@ -354,6 +354,10 @@
     /** another document was opened, or its objects got other numbers */
     function forget() { origins = new Map(); names = new Map(); sentTo.clear(); declined.clear(); heard.clear(); edited = null; placed = new Map(); }
 
+    /** what belongs to this document, for the time when another document is the active one */
+    const keep = () => ({ origins, names, sentTo: [...sentTo] });
+    function use(kept) { forget(); if (kept) { origins = kept.origins; names = kept.names; for (const [k, v] of kept.sentTo) sentTo.set(k, v); } }
+
     function stop() {
       if (!session) return;
       const slot = session.slot, kept = session.have;
@@ -695,6 +699,6 @@
     });
     window.addEventListener('pagehide', () => { if (session) stop(); });
 
-    return { follow, toggle, settings, isOn, render, openFromSynth, saveToSynth, readKeymap, play, gather, isInSynth, fromSynth: () => origins.size > 0, forget, busy: () => !!busy, nameOf: (type, id) => names.get(type + '.' + id), log: () => log.slice() };
+    return { follow, toggle, settings, isOn, render, openFromSynth, saveToSynth, readKeymap, play, gather, isInSynth, fromSynth: () => origins.size > 0, forget, keep, use, busy: () => !!busy, nameOf: (type, id) => names.get(type + '.' + id), log: () => log.slice() };
   };
 })();

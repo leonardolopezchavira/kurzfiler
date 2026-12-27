@@ -144,6 +144,30 @@ table.objects { width: 100%; border-collapse: collapse; table-layout: fixed; fon
 .empty-mark { width: 64px; height: 64px; border-radius: 16px; display: grid; place-items: center; font: 600 34px/1 Georgia, serif; color: var(--lcd-text); background: var(--lcd-bg); box-shadow: inset 0 1px 6px rgba(0,0,0,.4); }
 .empty-actions { display: flex; gap: 8px; }
 
+/* two files side by side */
+.listpane[hidden] { display: none; }
+body.split .main { grid-template-columns: 224px minmax(0, 1fr) minmax(0, 1fr); }
+body.split .inspector, body.split .btn.second, body:not(.split) .btn.close, body:not(.split) .list-head [data-cmd=copyToOther], body:not(.split) .empty .two, body.split .empty .one, body:not(.split) .brk { display: none; }
+#listpane2 { border-left: 1px solid var(--line); }
+body.split .list-head { flex-wrap: wrap; height: 96px; flex: none; align-content: center; gap: 8px 12px; border-top: 2px solid transparent; padding: 0 16px; }
+body.split .listpane.active .list-head { border-top-color: var(--accent-line); }
+body.split .list-head h2 { overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: calc(100% - 110px); color: var(--muted); }
+body.split .listpane.active .list-head h2 { color: var(--text); }
+.list-head .close { margin-left: auto; width: 28px; height: 28px; background: none; border-color: transparent; } .list-head .close svg { width: 16px; height: 16px; }
+.brk { flex-basis: 100%; height: 0; }
+body.split .list-head .search { width: 170px; height: 28px; }
+body.split .listpane:not(.active) [data-cmd=copyToOther] { visibility: hidden; }
+body.split .objects .c-size, body.split .objects td.size, body.split .objects tr.layer td:last-child, body.split .tag .t { display: none; }
+body.split .c-id { width: 74px; } body.split .c-type { width: 46px; } body.split .objects th:first-child, body.split .objects td:first-child { padding-left: 16px; }
+body.split .empty { padding: 16px; } body.split .empty-actions { flex-wrap: wrap; justify-content: center; }
+.twist { display: inline-grid; place-items: center; width: 20px; height: 20px; margin: 0 4px 0 -4px; padding: 0; border: 0; background: none; vertical-align: middle; color: var(--muted); }
+button.twist:hover { color: var(--text); } .twist svg { width: 10px; height: 10px; } .twist[aria-expanded=true] svg { transform: rotate(90deg); }
+.objects tr.layer td { height: 28px; color: var(--muted); } .objects tr.layer td.name { padding-left: 26px; }
+.objects tbody tr.layer.sel td { color: var(--lit-text); }
+.listpane.drop-here { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent-line); }
+.objects tbody tr.drop-here td { background: var(--accent); color: var(--on-accent); } .objects tbody tr.drop-here .mark { color: inherit; border-color: currentColor; }
+.dragged { position: fixed; top: -100px; left: 0; padding: 4px 12px; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-weight: 600; white-space: nowrap; }
+
 /* buttons */
 .btn { background: var(--pane); border: 1px solid var(--line); border-radius: 6px; padding: 0 12px; height: 32px; cursor: default; white-space: nowrap; }
 .btn:hover:not(:disabled) { border-color: var(--edge); }
@@ -232,7 +256,7 @@ input.tf:focus, select.tf:focus { outline: 3px solid var(--accent-soft); border-
 .toast { background: #1d2b23; color: #e9fbe4; padding: 8px 14px; border-radius: 8px; box-shadow: var(--shadow); max-width: 560px; font-size: 13px; animation: tin .18s ease-out; }
 .toast.err { background: #8f231c; color: #f6f8f4; }
 @keyframes tin { from { opacity: 0; transform: translateY(6px); } }
-@media (max-width: 1000px) { .main { grid-template-columns: 200px 1fr; } .inspector { display: none; } }
+@media (max-width: 1000px) { .main { grid-template-columns: 200px 1fr; } body.split .main { grid-template-columns: 180px minmax(0, 1fr) minmax(0, 1fr); } body.split .c-info { width: 28%; } body.split .list-head .search { width: 110px; } body.split .list-head { gap: 8px; } .inspector { display: none; } }
 .toolbar { grid-row: 1; position: relative; z-index: 21; } .menubar { grid-row: 2; } .main { grid-row: 3; } .livebar { grid-row: 4; }
 
 /* program editor */

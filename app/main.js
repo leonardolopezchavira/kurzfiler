@@ -64,6 +64,7 @@ function buildMenu() {
         cmd('New', 'new', 'CmdOrCtrl+N'), cmd('Open…', 'open', 'CmdOrCtrl+O'), cmd('Open from K2000…', 'openFromSynth', 'Shift+CmdOrCtrl+O'), { label: 'Open Recent', submenu: recentItems },
         cmd('Revert to Saved', 'revert'), { type: 'separator' },
         cmd('Import…', 'import', 'CmdOrCtrl+I'), cmd('Remap IDs…', 'remap'), { type: 'separator' },
+        cmd('Add Second File', 'addSecond', 'Alt+CmdOrCtrl+O'), cmd('Close This File', 'closeFile'), { type: 'separator' },
         { role: 'close', label: 'Close Window' },
         cmd('Save', 'save', 'CmdOrCtrl+S'), cmd('Save As…', 'saveAs', 'Shift+CmdOrCtrl+S'), cmd('Save to K2000…', 'saveToSynth'), cmd('Save Selected…', 'saveSelected', 'Alt+CmdOrCtrl+S'),
         cmd('Export Samples as WAV…', 'exportWav', 'CmdOrCtrl+E'), { type: 'separator' },
@@ -73,7 +74,7 @@ function buildMenu() {
     {
       label: 'Edit', submenu: [
         cmd('Undo', 'undo', 'CmdOrCtrl+Z'), cmd('Redo', 'redo', 'Shift+CmdOrCtrl+Z'), { type: 'separator' },
-        { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, cmd('Delete', 'delete'), { type: 'separator' },
+        { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, cmd('Delete', 'delete'), cmd('Copy to Other File', 'copyToOther', 'Alt+CmdOrCtrl+C'), { type: 'separator' },
         cmd('Select All', 'selectAll', 'CmdOrCtrl+A'), cmd('Deselect', 'deselect', 'CmdOrCtrl+D'),
         cmd('Select Dependants', 'selectDependants', 'CmdOrCtrl+Down'), cmd('Select Users', 'selectUsers', 'CmdOrCtrl+Up')
       ]

@@ -9,6 +9,7 @@ KurzFiler for macOS can do these tasks:
 - Make programs and keymaps from these samples.
 - Make and edit K2000 programs.
 - Make and edit keymaps.
+- Show two files side by side, and copy programs, layers, keymaps and samples from one file to the other.
 - Send the program to a K2000 through MIDI while you edit it. Thus, you can hear each change.
 - Open programs from the memory of a K2000, edit them, and save them in the K2000 again.
 - Send and receive the keymaps, samples and effect of a program through MIDI.
@@ -99,6 +100,39 @@ The editor has these limits:
 - The keymap editor of the K2000 accepts a maximum of three velocity ranges. KurzFiler accepts eight.
 
 This function is new. We did a test with a K2000 that has OS 3.87. The changes had the correct sound during the edit. We used only a simulated K2000 for the other tests.
+
+### Two files side by side
+
+You can open two files at the same time. Then you can copy objects from one file to the other.
+
+![Two files side by side](docs/screenshot-two-files.png)
+
+1. Open a file.
+2. Click **Add Second File** above the list.
+3. Click **Open File** in the new list. To make a new file, keep the list empty.
+4. Drag a program, a keymap or a sample from one list to the other. To drag more than one object, hold the Command key and click each object first.
+
+As an alternative to step 4, select the objects and click **Copy to Other File**.
+
+KurzFiler also copies the keymaps, the samples and the effect that a program uses. If the other file already has the same object, KurzFiler uses that object and does not make a second copy. The objects get their numbers from the **Fill mode**. In **Merge** mode, KurzFiler asks you a question before it replaces objects.
+
+To copy one layer:
+
+1. Click the arrow adjacent to a program. KurzFiler shows its layers.
+2. Drag a layer to a program in the other list. You can also drag it to a different program in the same list.
+
+The layer becomes the last layer of that program. Its keymaps and samples come with it. The effect and the other parameters of the program do not change.
+
+A line at the top shows the active file. This is the file that you clicked last. **Save**, **Undo** and the other commands are for the active file. To close a file, click the **X** at the top of its list.
+
+This function has these limits:
+
+- If a program uses a keymap that is not in its file, KurzFiler shows a message. It cannot copy that keymap.
+- Setups, songs and QA banks keep their initial program numbers.
+- KurzFiler does not copy the KDFX studio of a K2500 or K2600 program.
+- You can copy layers only between K2000 programs.
+
+This function is new. We did not load a file with copied objects into a real K2000.
 
 ### Hear changes on a K2000
 
@@ -256,14 +290,16 @@ To start the application from the source code, install Electron. Then type `elec
 
 The tests compare the results of this application with the results of the original KurzFiler. The test harness `test/Ref.java` operates the original KurzFiler classes without a user interface. The script `difftest.js` compares their output with the output of this application. Where possible, it compares the files byte by byte.
 
-Eight tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `keymaptest.js` does tests of the keymap functions. `keymapeditortest.js` operates the keymap editor in a web browser. `livetest.js`, `livepaneltest.js`, `synthtest.js` and `sendtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
+Ten tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `keymaptest.js` does tests of the keymap functions. `keymapeditortest.js` operates the keymap editor in a web browser. `copytest.js` does tests of the copy function. `twofilestest.js` operates two files side by side in a web browser. `livetest.js`, `livepaneltest.js`, `synthtest.js` and `sendtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
 
 ```sh
 node test/programtest.js
 node test/livetest.js
 node test/keymaptest.js
+node test/copytest.js
 node test/editortest.js    # Playwright for Node is necessary
 node test/keymapeditortest.js # Playwright for Node is necessary
+node test/twofilestest.js  # Playwright for Node is necessary
 node test/livepaneltest.js # Playwright for Node is necessary
 node test/synthtest.js     # Playwright for Node is necessary
 node test/sendtest.js      # Playwright for Node is necessary

@@ -21,7 +21,7 @@ for f in ['default_app.asar']:
 os.remove(res + '/electron.icns')
 shutil.copy(ROOT + '/build/kurzfiler.icns', res + '/kurzfiler.icns')
 os.makedirs(res + '/app')
-for f in ['index.html', 'app.css', 'app.js', 'krz-core.js', 'k2-program.js', 'program-editor.js', 'k2-objects.js', 'k2-keymap.js', 'keymap-editor.js', 'k2-sysex.js', 'live-panel.js', 'main.js', 'preload.js', 'package.json']:
+for f in ['index.html', 'app.css', 'app.js', 'krz-core.js', 'k2-program.js', 'program-editor.js', 'k2-objects.js', 'k2-keymap.js', 'k2-copy.js', 'keymap-editor.js', 'k2-sysex.js', 'live-panel.js', 'main.js', 'preload.js', 'package.json']:
     shutil.copy(os.path.join(ROOT, 'app', f), res + '/app/' + f)
 shutil.copy(ROOT + '/LICENSE', res + '/app/LICENSE')
 

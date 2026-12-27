@@ -663,7 +663,22 @@
   const deleteLayer = (prog, i) => edit(prog, m => { if (m.layers.length < 2) throw new Error('A program needs at least one layer.'); m.layers.splice(i, 1); });
   const moveLayer = (prog, from, to) => edit(prog, m => { m.layers.splice(to, 0, ...m.layers.splice(from, 1)); });
 
+  const GLOBALS = PROGRAM_FIELDS.common.find(x => x.id === 'globals'), SHARED = modulators(true).map(m => m.tag);
+  /** a program that has only this layer. If the program has Globals on, the layer gets these modulators as its own. */
+  const takeLayer = (prog, i) => {
+    const global = get(prog, PROGRAM, GLOBALS) === GLOBALS.on;
+    return edit(prog, m => {
+      if (global) for (const t of SHARED) { const g = m.head.find(s => s.tag === t); dataOf(m, i, t).set(g ? g.data : new Uint8Array(SEG_LEN(t))); }
+      m.layers = [m.layers[i]];
+    });
+  };
+  /** adds the layer of a program from takeLayer after the last layer */
+  const putLayer = (prog, one) => edit(prog, m => { checkRoom(m); m.layers.push(split(one).layers[0].map(s => ({ tag: s.tag, data: s.data.slice() }))); });
+  /** true if a program has Globals on, and this gives other modulators to the layer of a program from takeLayer */
+  const sharedDiffer = (prog, one) => get(prog, PROGRAM, GLOBALS) === GLOBALS.on && SHARED.some(t => { const a = segData(prog, PROGRAM, t), b = segData(one, 0, t); return a.some((v, i) => v !== b[i]); });
+
   return {
+    takeLayer, putLayer, sharedDiffer,
     SEG, PROGRAM, MAX_LAYERS, SCALES, SOURCES, SOURCE_GROUPS, ROM_KEYMAPS, ROM_EFFECTS, PAGE_NAMES, FUNCTIONS, ALGORITHMS, DOUBLE_OUTPUT, ALGORITHM, ENV_MODE, ENV_NAMES,
     PROGRAM_FIELDS, LAYER_FIELDS, ENVCTL_FIELDS, envelopeFields, modulators, inputFields, outputFields, usesKeymap, functionName,
     scale, sourceName, sourceAllowed, text, parse, effectHash, effectID, romKeymapName, romEffectName, romList,
