@@ -1012,7 +1012,7 @@
       }
     },
     about: {
-      enabled: () => true, run: () => alertBox('About KurzFiler', `<div class="about"><div class="empty-mark">K</div><b style="font-size:16px">KurzFiler for macOS</b><br><small>Version 2.5 · native Apple Silicon</small>
+      enabled: () => true, run: () => alertBox('About KurzFiler', `<div class="about"><div class="empty-mark">K</div><b style="font-size:16px">KurzFiler for macOS</b><br><small>Version 2.5.1 · native Apple Silicon</small>
         <p>KurzFiler is a file manager for the Kurzweil K2000, K2500 and K2600 instruments. It also edits K2000 programs.</p>
         <p><small>It is a new version of KurzFiler by Marc Halbrügge and Sven Thoennissen (2001–2008).<br>Free software under the GNU General Public License, version 3 or later.</small></p></div>`)
     },
@@ -1180,7 +1180,8 @@
     if (!s) return;
     const hi = Math.max(0, Math.min(s.headers.length - 1, ss - 1));
     const note = (i * k.centsPerEntry + k.basePitch) / 100 + 12;
-    playHeader(s, hi, (note - s.headers[hi].rootkey) * 100 + e.tuning, true);
+    const tuning = (k.method & 0x18) === 0x18 ? e.tuning - i * k.centsPerEntry : e.tuning; // in this form, the K2000 subtracts the pitch of the key
+    playHeader(s, hi, (note - s.headers[hi].rootkey) * 100 + tuning, true);
     $$('#kbd .k.on').forEach(x => x.classList.remove('on')); el.classList.add('on');
   }
 

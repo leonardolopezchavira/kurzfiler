@@ -1042,11 +1042,22 @@
     return [kk, kp];
   }
   /** Velocity split keymap. levels = array of {keymap, index}; choice = 8 indexes into levels */
+  /** The bits 8 and 10h are the form of the tuning: 1 byte, 2 bytes, or with both 2 bytes from which the K2000 subtracts the pitch of the key. */
+  const TUNING_FORM = 0x18;
+  /** the 128 keys of a velocity level with the tuning in the form of 2 bytes */
+  function plainKeys(k, map) {
+    return Array.from({ length: 128 }, (_, key) => {
+      const cents = 100 * key, e = map[Math.min(k.entriesPerVel, cents < k.basePitch ? 0 : Math.trunc(cents / k.centsPerEntry))];
+      return (k.method & TUNING_FORM) === TUNING_FORM ? { ...e, tuning: toShort(e.tuning - cents) } : e;
+    });
+  }
   function makeVelocitySplit(levels, choice, keymapName, programName) {
     const first = levels[choice[0]].keymap;
     const kk = new KKeymap(makeHash(200, T_KEYMAP), keymapName || 'Velosplit Keymap');
     kk.entriesPerVel = first.entriesPerVel; kk.centsPerEntry = first.centsPerEntry; kk.basePitch = first.basePitch;
     let method = 3;
+    const forms = new Set(choice.map(c => levels[c].keymap.method & TUNING_FORM).filter(f => f)), mixed = choice.some(c => (levels[c].keymap.method & TUNING_FORM) !== TUNING_FORM);
+    const expand = forms.has(TUNING_FORM) && mixed; // the new keymap has one form for all levels
     const used = []; // level indexes in insertion order
     for (let i = 0; i < 8; i++) {
       const L = levels[choice[i]];
@@ -1060,12 +1071,14 @@
     }
     kk.maps = used.map(li => {
       const L = levels[li], k = L.keymap;
-      return k.maps[L.index].map(e => {
+      return (expand ? plainKeys(k, k.maps[L.index]) : k.maps[L.index]).map(e => {
         const s = k.entrySample(e);
         return { tuning: e.tuning, vol: e.vol, sid: s.sid, ss: s.ss };
       });
     });
-    // 1-byte and 2-byte tuning both set -> 2 byte wins, like the original
+    // The original KurzFiler sets both bits if the keymaps have different forms. The K2000 then plays a wrong tuning.
+    if (forms.size > 1 || expand) method = method & ~TUNING_FORM | 0x10;
+    if (expand) { kk.basePitch = 0; kk.centsPerEntry = 100; kk.entriesPerVel = 127; }
     kk.method = method;
     const kp = makeProgram(makeHash(200, T_PROGRAM), programName || 'Program', 200, false);
     return [kk, kp];
