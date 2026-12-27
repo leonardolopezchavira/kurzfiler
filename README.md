@@ -114,16 +114,6 @@ You can edit a program that is in your K2000 but not on your Mac. This function 
    - **To a .KRZ file on this Mac**: The file contains the program and its keymaps, samples and effect.
 9. Click **Save**.
 
-### The samples in the file
-
-KurzFiler reads the keymaps, the effects and the data about the samples from the K2000. The file does not contain ROM objects, because each K2000 has them. If the program uses samples from the sample memory (RAM), KurzFiler shows a list of them. Select one of these functions:
-
-- **Get them from a .KRZ file on this Mac**: Select the file that you loaded into the K2000. The samples are fully the same as in that file.
-- **Read them from the K2000 through MIDI**: This is slow. One second of a mono sample at 44.1 kHz is approximately 52 seconds of MIDI data. OS 3.87 also does not send one low bit of each value. The difference is very small.
-- **Save without these samples**: The file does not contain the samples.
-
-The K2000 does not send samples that have copy protection. If the file cannot contain an object, KurzFiler tells you before it saves the file. We did the tests of this function with a simulated K2000 only.
-
 To save a program from a file in the K2000, click the arrow adjacent to **Save to File**. Then click **Save to K2000**.
 
 When you replace a program, KurzFiler does these steps:
@@ -135,6 +125,16 @@ When you replace a program, KurzFiler does these steps:
 To get the initial program back, undo your changes and replace the program again. You can do this until you open a different file.
 
 You cannot replace a ROM program of the K2000. Save it with a new number.
+
+### The samples in the file
+
+KurzFiler reads the keymaps, the effects and the data about the samples from the K2000. The file does not contain ROM objects, because each K2000 has them. If the program uses samples from the sample memory (RAM), KurzFiler shows a list of them. Select one of these functions:
+
+- **Get them from a .KRZ file on this Mac**: Select the file that you loaded into the K2000. The samples are fully the same as in that file.
+- **Read them from the K2000 through MIDI**: This is slow. One second of a mono sample at 44.1 kHz is approximately 52 seconds of MIDI data. OS 3.87 also does not send one low bit of each value. The difference is very small.
+- **Save without these samples**: The file does not contain the samples.
+
+The K2000 does not send samples that have copy protection. If the file cannot contain an object, KurzFiler tells you before it saves the file. We did the tests of this function with a simulated K2000 only.
 
 | Keymap view | Dark mode |
 |---|---|
