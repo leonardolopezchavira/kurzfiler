@@ -791,7 +791,7 @@
       }
     },
     about: {
-      enabled: () => true, run: () => alertBox('About KurzFiler', `<div class="about"><div class="empty-mark">K</div><b style="font-size:16px">KurzFiler for macOS</b><br><small>Version 2.2 · native Apple Silicon</small>
+      enabled: () => true, run: () => alertBox('About KurzFiler', `<div class="about"><div class="empty-mark">K</div><b style="font-size:16px">KurzFiler for macOS</b><br><small>Version 2.3 · native Apple Silicon</small>
         <p>KurzFiler is a file manager for the Kurzweil K2000, K2500 and K2600 instruments. It also edits K2000 programs.</p>
         <p><small>It is a new version of KurzFiler by Marc Halbrügge and Sven Thoennissen (2001–2008).<br>Free software under the GNU General Public License, version 3 or later.</small></p></div>`)
     },
@@ -803,7 +803,7 @@
         <dt>Import</dt><dd style="text-align:left">Adds WAV, AIFF or IFF audio as samples, or adds the objects of other Kurzweil files. The Fill Mode sets the numbers.</dd>
         <dt>Edit Program</dt><dd style="text-align:left">Double-click a K2000 program. Drag a slider, or type a value and push Return. Push an arrow key to change a value by one step. Hold Shift to change it by 10 steps. Push Esc to close the editor.</dd>
         <dt>New Program</dt><dd style="text-align:left">Makes a program with one layer that plays keymap 1, and opens it.</dd>
-        <dt>Hear on K2000</dt><dd style="text-align:left">While you edit a program, KurzFiler sends each change through MIDI to a copy in your K2000. The copy gets the highest free number from 900 thru 999.</dd>
+        <dt>Hear on K2000</dt><dd style="text-align:left">While you edit a program, KurzFiler sends each change through MIDI to a copy in your K2000. The copy gets the highest free number from 900 thru 999. If your K2000 does not have the keymaps, samples and effect of the program, click Send to send them.</dd>
         <dt>Rename</dt><dd style="text-align:left">Double-click the name of a keymap or sample, or push Return. A name can have a maximum of 16 characters.</dd>
         <dt>New Instrument</dt><dd style="text-align:left">Makes a keymap and a program from the selected samples. Each sample plays at its root key and at the adjacent keys. Set the root keys first.</dd>
         <dt>New Drumset</dt><dd style="text-align:left">Makes a keymap and a program from the selected samples. Each sample gets one key. The first key is C0. The pitch of the samples does not change.</dd>

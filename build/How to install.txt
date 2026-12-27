@@ -1,4 +1,4 @@
-KurzFiler for macOS 2.2 (Apple Silicon)
+KurzFiler for macOS 2.3 (Apple Silicon)
 =======================================
 
 REQUIREMENTS
@@ -53,10 +53,15 @@ You must have a MIDI interface. Connect it to the MIDI In and MIDI Out
 connectors of the K2000. Then set the K2000 to Program mode.
 - To hear your changes on the K2000, open a program and click
   Hear on K2000.
+- If the K2000 does not have the keymaps, samples and effect of the
+  program, KurzFiler shows a list of them. Click Send.
 - To edit a program that is in the K2000, click Open from K2000. Select
   the program and click Open.
 - To save this program, click Save to K2000 at the top right. Select a new
   program number, or select Replace program.
+- To save this program on your Mac, click Save to K2000. Then select To a
+  .KRZ file on this Mac. The file also contains the keymaps, samples and
+  effect of the program.
 - To save a program from a file in the K2000, click the arrow adjacent to
   Save to File. Then click Save to K2000.
 
