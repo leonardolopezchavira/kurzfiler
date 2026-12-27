@@ -52,9 +52,11 @@ The program editor changes the parameters of K2000 programs. Double-click a prog
 - The tabs show the parameters of the selected layer: key range, keymap, pitch, algorithm, envelopes, LFOs, ASRs, FUNs and output. Click **Program** in the list to see the effect and the other parameters that all the layers use.
 - Drag a slider, or type a value and push Return. For example, type `C4`, `1.2k` or `250ms`. KurzFiler selects the nearest value that the K2000 has.
 - Push the Up Arrow and Down Arrow keys to change a value one step at a time. Hold Shift to change it by 10 steps.
+- The **Algorithm** tab also shows the envelopes that control the selected block. The **Envelopes** tab shows one large envelope. Click the name of an envelope to see it.
 - In the envelope graph, drag a point up or down to change the level. Drag it to the left or to the right to change the time.
 - To use a different algorithm, select its number or click **Show All**. KurzFiler keeps the functions that the new algorithm can also use.
 - You can undo each change.
+- The **Save** button is at the top right. Click the arrow adjacent to it to see the other save functions.
 
 ![The program editor shows the envelopes](docs/screenshot-envelopes.png)
 
@@ -80,7 +82,7 @@ You must have a MIDI interface. Connect it to the **MIDI In** and **MIDI Out** c
 4. Click **Hear on K2000** below the editor.
 5. Play the keyboard, or click **Hold Note**.
 6. Change the parameters.
-7. To keep the changes on your Mac, save the file.
+7. To keep the changes on your Mac, click **Save to File** at the top right.
 
 KurzFiler finds each keymap and effect by its name and by the last two digits of its number. It does not change the numbers in your file.
 
@@ -101,11 +103,11 @@ You can edit a program that is in your K2000 but not on your Mac. This function 
 
 1. Connect the MIDI interface to the **MIDI In** and **MIDI Out** connectors of the K2000.
 2. Set the K2000 to Program mode.
-3. Click **From K2000**. KurzFiler shows the programs from 200 thru 999.
+3. Click **Open from K2000**. KurzFiler shows the programs from 200 thru 999.
 4. Select a program. To select more than one program, hold the Command key.
 5. Click **Open**.
 6. Edit the program. To hear the changes, click **Hear on K2000**.
-7. Click **Save**, or click **Save to K2000** below the editor.
+7. Click **Save to K2000** at the top right.
 8. Select one of these functions:
    - **To a new program number**: KurzFiler saves the program with a free number. The initial program does not change.
    - **Replace program**: The new version replaces the initial program.
@@ -218,13 +220,13 @@ The GitHub workflow `.github/workflows/release.yml` builds the DMG file on a mac
 To make a release, do these steps:
 
 1. Set the new version number in `app/package.json`.
-2. Write the release text in `docs/release-notes/v<version>.md`. For example, `docs/release-notes/v2.1.0.md`.
+2. Write the release text in `docs/release-notes/v<version>.md`. For example, `docs/release-notes/v2.2.0.md`.
 3. Commit the changes and push them to `main`.
 4. Make a tag with the same version number, and push it:
 
    ```sh
-   git tag v2.1.0
-   git push origin v2.1.0
+   git tag v2.2.0
+   git push origin v2.2.0
    ```
 
 The workflow builds the DMG file and publishes the release. It adds the SHA-256 checksum to the release text.
@@ -232,7 +234,7 @@ The workflow builds the DMG file and publishes the release. It adds the SHA-256 
 As an alternative to step 4, make the tag on the GitHub website:
 
 1. Open the **Releases** page of the repository, and click **Draft a new release**.
-2. Type the new tag, for example `v2.1.0`. Make sure that the target is `main`.
+2. Type the new tag, for example `v2.2.0`. Make sure that the target is `main`.
 3. Click **Publish release**.
 
 The workflow then adds the title, the release text and the DMG file to this release. The release does not have the DMG file until the workflow is completed.

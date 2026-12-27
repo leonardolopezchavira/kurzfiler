@@ -41,6 +41,7 @@ const ok = (name, cond, info) => { console.log((cond ? '  ok   ' : '  FAIL ') + 
   await page.fill('#ks-find', '30'); ok('and a number', same(await page.$$eval('#ks-list option', l => l.map(o => o.value)), ['304', '305']));
   await page.selectOption('#ks-list', '304'); await page.click(primary); await page.waitForSelector('#pe-name');
   ok('the program opens in the editor', await page.inputValue('#pe-name') === '---<GLASS>===' && (await page.textContent('.pe-id')) === '304');
+  ok('Save says that it goes to the K2000', await page.textContent('#tb-save') === 'Save to K2000…');
   ok('its keymap and effect have their names', (await page.textContent('#pe-layers')).includes('Glass KM') && (await page.textContent('#pe-layers')).includes('Big Room'), await page.textContent('#pe-layers'));
   ok('nothing was written', await log('WRITE') === 0 && await log('LOAD') === 0 && await page.evaluate(() => kf.state.objects === kf.state.saved));
 
@@ -65,17 +66,17 @@ const ok = (name, cond, info) => { console.log((cond ? '  ok   ' : '  FAIL ') + 
   ok('unsaved edits are not lost without a question', (await page.waitForSelector('#dlg-buttons button:has-text("Don\'t Save")')) && true); await page.click('#dlg-buttons button:has-text("Don\'t Save")');
   await page.waitForFunction(() => kf.state.objects.size === 2); await shot('synth-3-two');
   await page.dblclick('#rows tr:first-child td.name'); await fine(40);
-  await page.click('#lv-save'); await page.waitForSelector('input[value=replace]'); await page.check('input[value=replace]'); await page.click(primary); await saved(305);
+  await page.click('.toolbar [data-cmd=save]'); await page.waitForSelector('input[value=replace]'); await page.check('input[value=replace]'); await page.click(primary); await saved(305);
   ok('a program with 12 layers is replaced', !same(await bytes(305), o305) && same(await bytes(305), await page.evaluate(() => [...K2X.programBytes(kf.state.objects.get(kf.editor.hash()))])));
   ok('it is selected on the K2000', await page.evaluate(() => k2000.selected) === 305);
-  await page.keyboard.press('Control+z'); await page.click('#lv-save'); await page.waitForSelector('input[value=replace]'); await page.check('input[value=replace]'); await page.evaluate(() => { document.querySelector('#toasts').innerHTML = ''; }); await page.click(primary); await saved(305);
+  await page.keyboard.press('Control+z'); await page.click('.toolbar [data-cmd=save]'); await page.waitForSelector('input[value=replace]'); await page.check('input[value=replace]'); await page.evaluate(() => { document.querySelector('#toasts').innerHTML = ''; }); await page.click(primary); await saved(305);
   ok('undo and replace brings the old version back', same(await bytes(305), o305));
-  await page.evaluate(() => { k2000.get(132, 305).name = 'Renamed'; }); await page.click('#lv-save'); await page.waitForSelector('input[value=replace]'); await page.check('input[value=replace]'); await page.click(primary);
+  await page.evaluate(() => { k2000.get(132, 305).name = 'Renamed'; }); await page.click('.toolbar [data-cmd=save]'); await page.waitForSelector('input[value=replace]'); await page.check('input[value=replace]'); await page.click(primary);
   await page.waitForFunction(() => document.querySelector('#dlg-title').textContent === 'Not saved in the K2000'); ok('a program that changed there is not replaced', (await page.textContent('#dlg-body')).includes('not the one') && await page.evaluate(() => k2000.get(132, 305).name) === 'Renamed'); await page.click(primary);
-  await page.click('#lv-save'); await page.waitForSelector('input[value=file]'); await page.check('input[value=file]');
+  await page.click('.toolbar [data-cmd=save]'); await page.waitForSelector('input[value=file]'); await page.check('input[value=file]');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click(primary)]), f = K.parseKRZ(new Uint8Array(fs.readFileSync(await dl.path())));
   ok('it can be saved as a file', dl.suggestedFilename() === 'Drum Kit.krz' && f.objects.size === 1 && [...f.objects.values()][0].numLayers() === 12);
-  await page.click('[data-cmd=closeEditor]'); await page.dblclick('#rows tr:nth-child(2) td.name'); await page.click('#lv-save'); await page.waitForSelector('input[name=ks-to]');
+  await page.click('[data-cmd=closeEditor]'); await page.dblclick('#rows tr:nth-child(2) td.name'); await page.click('.toolbar [data-cmd=save]'); await page.waitForSelector('input[name=ks-to]');
   ok('a built-in program cannot be replaced', await page.locator('input[value=replace]').count() === 0); await page.click('#dlg-buttons button:has-text("Cancel")');
 
   // Save in the list, and before closing
@@ -94,7 +95,7 @@ const ok = (name, cond, info) => { console.log((cond ? '  ok   ' : '  FAIL ') + 
 
   // the program was deleted on the K2000 after it was read
   await page.evaluate(() => k2000.objects.delete('132.305')); await page.waitForTimeout(50);
-  await page.evaluate(() => { for (const n of [410]) k2000.objects.delete('132.' + n); }); await page.click('#lv-save'); await page.waitForSelector('#ks-id');
+  await page.evaluate(() => { for (const n of [410]) k2000.objects.delete('132.' + n); }); await page.click('.toolbar [data-cmd=save]'); await page.waitForSelector('#ks-id');
   ok('a program that was deleted there is not called unchanged, and cannot be replaced', await page.inputValue('#ks-id') === '410' && (await page.textContent('#dlg-body')).includes('Program 410, where this program was, is not in the K2000 any more') && await page.locator('input[value=replace]').count() === 0, await page.textContent('#dlg-body')); await page.click('#dlg-buttons button:has-text("Cancel")');
 
   // the copy of KurzFiler, opened as a program of its own

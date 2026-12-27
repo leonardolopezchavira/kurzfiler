@@ -106,10 +106,10 @@ function applyMenuStates(states) {
 function createWindow() {
   rendererReady = false; closing = false;
   win = new BrowserWindow({
-    width: 1200, height: 780, minWidth: 820, minHeight: 520,
+    width: 1360, height: 860, minWidth: 900, minHeight: 520,
     title: 'KurzFiler', show: false,
     titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 19 },
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1e1e' : '#ecebe8',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#141918' : '#dde3dc',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false }
   });
   win.loadFile(path.join(__dirname, 'index.html'));
