@@ -14,6 +14,7 @@
       <button class="btn" data-cmd="new" title="New file (⌘N)">New</button>
       <button class="btn" data-cmd="open" title="Open a .krz / .k25 / .k26 file (⌘O)">Open…</button>
       <button class="btn" data-cmd="openFromSynth" title="Open programs that are in your K2000 (⇧⌘O)">Open from K2000…</button>
+      <button class="btn" data-cmd="library" title="Find programs in all your Kurzweil files (⌘B)">Library</button>
       <i class="tb-gap"></i>
       <button class="btn" data-cmd="newProgram" title="Make a new K2000 program (⇧⌘N)">New Program</button>
       <i class="tb-gap"></i>
@@ -35,7 +36,16 @@
       <span class="tb-note">Sample <span class="se-id"></span></span>
       <input id="se-name" type="text" class="tf" maxlength="16" spellcheck="false" autocomplete="off" aria-label="Sample name">
     </div>
+    <div class="tb-library">
+      <button class="btn" type="button" data-cmd="closeEditor" title="Back to the list of objects (Esc)">‹ Objects</button>
+      <h1 class="tb-file">Library</h1><span class="tb-note" id="lib-folder"></span>
+    </div>
     <div class="tb-flex"></div>
+    <div class="tb-library">
+      <button class="btn" type="button" data-lib="roms" title="Select the sound ROMs that your K2000 has">Sound ROMs…</button>
+      <button class="btn" type="button" data-lib="choose">Change Folder…</button>
+      <button class="btn primary" type="button" data-lib="scan">Look for New Files</button>
+    </div>
     <h1 class="tb-file" id="st-file">Untitled</h1>
     <span class="tb-note" id="st-dirty" hidden>Edited</span>
     <button class="btn icon" data-cmd="undo" title="Undo (⌘Z)" aria-label="Undo"><svg viewBox="0 0 20 20"><path d="M7 4.5 3.5 8 7 11.5 M3.5 8h8a5 5 0 0 1 0 10h-3" /></svg></button>
@@ -100,6 +110,7 @@
     <section class="editor" id="editor" aria-label="Program editor" hidden></section>
     <section class="editor" id="keymapeditor" aria-label="Keymap editor" hidden></section>
     <section class="editor" id="sampleeditor" aria-label="Sample editor" hidden></section>
+    <section class="library" id="library" aria-label="Library" hidden></section>
   </div>
 
   <section class="livebar" id="livebar" aria-label="K2000 connection" hidden></section>
@@ -119,6 +130,8 @@
 <script src="k2-keymap.js"></script>
 <script src="k2-sample.js"></script>
 <script src="k2-copy.js"></script>
+<script src="k2-library.js"></script>
+<script src="library-panel.js"></script>
 <script src="keymap-editor.js"></script>
 <script src="sample-editor.js"></script>
 <script src="k2-sysex.js"></script>

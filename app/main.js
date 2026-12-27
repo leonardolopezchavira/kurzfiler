@@ -3,6 +3,7 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const library = require('./library-scan.js');
 
 app.setName('KurzFiler');
 let win = null;
@@ -61,7 +62,7 @@ function buildMenu() {
     },
     {
       label: 'File', submenu: [
-        cmd('New', 'new', 'CmdOrCtrl+N'), cmd('Open…', 'open', 'CmdOrCtrl+O'), cmd('Open from K2000…', 'openFromSynth', 'Shift+CmdOrCtrl+O'), { label: 'Open Recent', submenu: recentItems },
+        cmd('New', 'new', 'CmdOrCtrl+N'), cmd('Open…', 'open', 'CmdOrCtrl+O'), cmd('Open from K2000…', 'openFromSynth', 'Shift+CmdOrCtrl+O'), cmd('Library', 'library', 'CmdOrCtrl+B'), { label: 'Open Recent', submenu: recentItems },
         cmd('Revert to Saved', 'revert'), { type: 'separator' },
         cmd('Import…', 'import', 'CmdOrCtrl+I'), cmd('Remap IDs…', 'remap'), { type: 'separator' },
         cmd('Add Second File', 'addSecond', 'Alt+CmdOrCtrl+O'), cmd('Close This File', 'closeFile'), { type: 'separator' },
@@ -161,6 +162,27 @@ function writeAtomic(p, data) {
   fs.writeFileSync(tmp, Buffer.from(data.buffer, data.byteOffset, data.byteLength));
   fs.renameSync(tmp, p);
 }
+// the library: the programs of all files in one folder
+const libraryFile = () => path.join(app.getPath('userData'), 'library.json');
+let libraryNow = null, libraryJob = null;
+ipcMain.handle('library-load', () => libraryNow || (libraryNow = library.load(libraryFile())));
+ipcMain.handle('library-choose', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Select the folder with your Kurzweil files', buttonLabel: 'Use This Folder', defaultPath: libraryNow ? libraryNow.folder : lastDir, properties: ['openDirectory'] });
+  return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
+});
+ipcMain.handle('library-scan', (e, folder) => {
+  if (libraryJob) return libraryJob;
+  libraryJob = library.scan(folder, libraryNow, (done, all) => send('library-progress', { done, all })).then(l => {
+    libraryNow = l;
+    try { library.save(libraryFile(), l); } catch (err) { console.error(err); } // it is read again the next time
+    return l;
+  }).finally(() => { libraryJob = null; });
+  return libraryJob;
+});
+const marksFile = () => path.join(app.getPath('userData'), 'library-marks.json');
+ipcMain.handle('library-load-marks', () => library.loadMarks(marksFile()));
+ipcMain.handle('library-save-marks', (e, marks) => { library.saveMarks(marksFile(), marks); return true; });
+ipcMain.handle('show-in-finder', (e, p) => { shell.showItemInFolder(p); });
 ipcMain.handle('write-file', (e, p, data) => { writeAtomic(p, data); return true; });
 ipcMain.handle('write-files', (e, dir, files) => {
   let n = 0;

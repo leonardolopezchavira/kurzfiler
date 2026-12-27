@@ -10,6 +10,7 @@ KurzFiler for macOS can do these tasks:
 - Make and edit K2000 programs.
 - Make and edit keymaps.
 - Change the start, the loop and the end of samples.
+- Find a program in all the files of a folder, and put programs from different files into one file.
 - Show two files side by side, and copy programs, layers, keymaps and samples from one file to the other.
 - Send the program to a K2000 through MIDI while you edit it. Thus, you can hear each change.
 - Open programs from the memory of a K2000, edit them, and save them in the K2000 again.
@@ -163,6 +164,62 @@ This function has these limits:
 
 This function is new. We did a test with a K2000 that has OS 3.87. A file with copied programs operated correctly.
 
+### Library
+
+The library shows the programs of all the Kurzweil files in a folder and its subfolders. Use it to find a program when you do not know its file.
+
+![The library shows the programs of many files](docs/screenshot-library.png)
+
+1. Click **Library**.
+2. Click **Select Folder** and select the folder with your files. KurzFiler reads the files. It does not change them.
+3. Type a part of the name of a program or a file.
+4. Click a program to see its files.
+5. Double-click the program, or click **Open**. KurzFiler opens the file and selects the program.
+
+The second column shows what each program needs:
+
+- **Built-in sounds**: The program uses only sounds that each K2000 has.
+- **A size, for example "43 KB of samples"**: The program uses samples that are in the same file.
+- **Needs another ROM**: The program uses an optional sound ROM that your K2000 does not have. To select the ROMs that you have, click **Sound ROMs**.
+- **Something missing**: The program uses keymaps or samples that are not in its file, or the sound of a sample is not complete.
+- **K2500 or K2600**: The program is for one of these instruments.
+
+KurzFiler hides the programs that do not play fully. To see them, click their group on the left, or clear **Hide what will not play**. KurzFiler does not examine the effects of the programs.
+
+To see only the programs in one folder, click the folder on the left. To see its subfolders, double-click the folder, or click the **›** symbol. To go back, click the **‹** button above the folder.
+
+#### Favorites, tags and notes
+
+- To add a program to your favorites, click its star. To see your favorites, click **Favorites** on the left.
+- To add a tag, select the program and click **Add Tag**. Type the tag and push Enter. The tags that you use are on the left. Click a tag to see its programs.
+- To add a note, type it below **Your note**.
+
+The search also finds words in tags and notes. KurzFiler shows your favorites and the programs of a tag also when they do not play fully.
+
+KurzFiler keeps favorites, tags and notes in one file on your Mac: `~/Library/Application Support/KurzFiler/library-marks.json`. It does not change your Kurzweil files. If you change a program and save it in the same file with the same name and number, KurzFiler finds it again.
+
+#### Hear a program from the library
+
+Select a program and click **Hear on K2000**. KurzFiler sends a copy of the program to a free program number, and does not open its file. Read [Hear changes on a K2000](#hear-changes-on-a-k2000) before you do this for the first time.
+
+Then use the arrow keys, or click other programs. The K2000 plays each program that has the text **Built-in sounds**. For a program with samples, click **Hear on K2000**. To set the note, use the field at the bottom right. To stop this function, clear **Play as you select**.
+
+If the K2000 does not have the keymaps, samples and effect of the program, KurzFiler asks before it sends them. Samples can take many minutes. These objects stay in the K2000. When its memory is full, delete the objects on the K2000 that you do not need.
+
+#### Put programs from many files into one file
+
+1. Select a program and click **Add to New File**. KurzFiler makes a new file with the program, its keymaps, its samples and its effect.
+2. Select a different program and click **Add to File**. Do this for each program.
+3. Click **Objects** to see the file. Then click **Save**.
+
+#### Repeats and new files
+
+Many files contain the same programs. KurzFiler shows such programs one time. They have the same name and the same data, and their samples have the same size. To see each copy, clear **Hide repeats**.
+
+KurzFiler keeps the results on your Mac. When you open the library again after a start, KurzFiler reads only new and changed files. To do this at a different time, click **Look for New Files**.
+
+This function is new. We used the library on a Mac. We used only a simulated K2000 for the test of **Hear on K2000** in the library. The library is only in the Mac application, not in a web browser.
+
 ### Hear changes on a K2000
 
 ![The bar below the editor shows the connection](docs/screenshot-live.png)
@@ -289,6 +346,9 @@ xattr -dr com.apple.quarantine /Applications/KurzFiler.app
 | `app/keymap-editor.js` | The user interface of the keymap editor. |
 | `app/k2-sample.js` | The points of a sample and the zero crossings. It operates in Node and in a web browser. |
 | `app/sample-editor.js` | The user interface of the sample editor. |
+| `app/k2-library.js` | Finds what each program needs, and finds the programs that are the same. It operates in Node and in a web browser. |
+| `app/library-scan.js` | Reads the programs of all the files in a folder and keeps the results. |
+| `app/library-panel.js` | The user interface of the library. |
 | `app/index.html`, `app.js`, `app.css` | The user interface. It also operates in a web browser. To use it in a web browser, open `app/index.html`. In a web browser, the application downloads files. It does not show save dialogs. |
 | `app/main.js`, `app/preload.js` | The Electron shell. It controls the window, the Mac menus, the file dialogs and the file associations. |
 | `build/package.py` | This script makes `KurzFiler.app` from the official Electron macOS arm64 runtime. It also adds an ad-hoc signature to the application. |
@@ -321,7 +381,7 @@ To start the application from the source code, install Electron. Then type `elec
 
 The tests compare the results of this application with the results of the original KurzFiler. The test harness `test/Ref.java` operates the original KurzFiler classes without a user interface. The script `difftest.js` compares their output with the output of this application. Where possible, it compares the files byte by byte.
 
-Twelve tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `keymaptest.js` does tests of the keymap functions. `keymapeditortest.js` operates the keymap editor in a web browser. `copytest.js` does tests of the copy function. `twofilestest.js` operates two files side by side in a web browser. `sampletest.js` does tests of the sample functions. `sampleeditortest.js` operates the sample editor in a web browser. `livetest.js`, `livepaneltest.js`, `synthtest.js` and `sendtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
+Fourteen tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `keymaptest.js` does tests of the keymap functions. `keymapeditortest.js` operates the keymap editor in a web browser. `copytest.js` does tests of the copy function. `twofilestest.js` operates two files side by side in a web browser. `sampletest.js` does tests of the sample functions. `sampleeditortest.js` operates the sample editor in a web browser. `librarytest.js` does tests of the library functions. `librarypaneltest.js` operates the library in a web browser. `livetest.js`, `livepaneltest.js`, `synthtest.js` and `sendtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
 
 ```sh
 node test/programtest.js
@@ -329,10 +389,12 @@ node test/livetest.js
 node test/keymaptest.js
 node test/copytest.js
 node test/sampletest.js
+node test/librarytest.js
 node test/editortest.js    # Playwright for Node is necessary
 node test/keymapeditortest.js # Playwright for Node is necessary
 node test/twofilestest.js  # Playwright for Node is necessary
 node test/sampleeditortest.js # Playwright for Node is necessary
+node test/librarypaneltest.js # Playwright for Node is necessary
 node test/livepaneltest.js # Playwright for Node is necessary
 node test/synthtest.js     # Playwright for Node is necessary
 node test/sendtest.js      # Playwright for Node is necessary
@@ -356,13 +418,13 @@ The GitHub workflow `.github/workflows/release.yml` builds the DMG file on a mac
 To make a release, do these steps:
 
 1. Set the new version number in `app/package.json`.
-2. Write the release text in `docs/release-notes/v<version>.md`. For example, `docs/release-notes/v2.6.0.md`.
+2. Write the release text in `docs/release-notes/v<version>.md`. For example, `docs/release-notes/v2.7.0.md`.
 3. Commit the changes and push them to `main`.
 4. Make a tag with the same version number, and push it:
 
    ```sh
-   git tag v2.6.0
-   git push origin v2.6.0
+   git tag v2.7.0
+   git push origin v2.7.0
    ```
 
 The workflow builds the DMG file and publishes the release. It adds the SHA-256 checksum to the release text.
@@ -370,7 +432,7 @@ The workflow builds the DMG file and publishes the release. It adds the SHA-256 
 As an alternative to step 4, make the tag on the GitHub website:
 
 1. Open the **Releases** page of the repository, and click **Draft a new release**.
-2. Type the new tag, for example `v2.6.0`. Make sure that the target is `main`.
+2. Type the new tag, for example `v2.7.0`. Make sure that the target is `main`.
 3. Click **Publish release**.
 
 The workflow then adds the title, the release text and the DMG file to this release. The release does not have the DMG file until the workflow is completed.

@@ -8,9 +8,9 @@
   const LIKELY = /um-?one/i;      // chosen without a question if it is there
 
   /** host: { program(): the program in the editor (or the one that plays the keymap in the keymap editor) or null, keymap(): the keymap in the keymap editor or null,
-   *   note(): { lo, hi, velocity } of its selected keys or null, changed(hash): true if the user made or changed this object, original(hash): the object before that, waits(): true while nothing must be sent, objects(): Map, dialog, toast, openPrograms(list), openFile(), saveFile(program, related), savedToSynth(), opened(), sync() } */
+   *   note(): { lo, hi, velocity } of its selected keys or null, changed(hash): true if the user made or changed this object, original(hash): the object before that, waits(): true while nothing must be sent, objects(): Map, dialog, toast, openPrograms(list), openFile(), saveFile(program, related), savedToSynth(), opened(), sync(), label(): the name of a program from the library that plays, or '', quiet(): true if the user only moves through the library, so that no question must open } */
   window.createLivePanel = function (el, host) {
-    const cfg = { out: null, in: null, channel: 1, dev: 0, reselect: true, note: 'C4', repeat: false, accepted: false, saved: null, savedKeymap: null };
+    const cfg = { out: null, in: null, channel: 1, dev: 0, reselect: true, note: 'C4', repeat: false, browse: true, accepted: false, saved: null, savedKeymap: null };
     try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { }
     const store = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { } };
 
@@ -71,7 +71,7 @@
       addLog('Start: out "' + out.name + '", in "' + input.name + '", channel ' + cfg.channel + ', SysEx ID ' + cfg.dev + (cfg.reselect ? ', selects again after each change' : ''));
       const s = session = newSession({
         status: (st, d) => { state = st; detail = d || ''; if (st === 'stopped' && session === s) { session = null; release(); } render(); },
-        sent: () => { if (cfg.repeat) { clearTimeout(repeatTimer); repeatTimer = setTimeout(playAgain, 250); } }
+        sent: () => { if (host.label() ? cfg.browse : cfg.repeat) { clearTimeout(repeatTimer); repeatTimer = setTimeout(playAgain, 250); } }
       });
       last = null; lastKeymap = null; edited = null; placed = new Map(); checked = null; missing = []; lacks = []; declined.clear(); heard.clear(); places = new Map(); state = 'searching'; detail = '';
       follow();
@@ -585,6 +585,7 @@
       if (to !== undefined) put(P.PROGRAM, fx, to, effectByte(to));
       return p;
     }
+    let asked = false;              // the user wants to send the missing objects
     let samplePlaces = null;        // sample id in the file -> id in the K2000, for the keymap that is edited
     const uses = (p, k) => needs(p).some(n => n[0] === X.TYPE.KEYMAP && n[1] === k.id);
     const numbers = new WeakMap(); let lastNumber = 0;
@@ -612,7 +613,8 @@
         if (session !== s || checked !== key) return; // stopped, or a newer program needs other objects
         const isNew = o => !declined.has(typeOf(o) + '.' + o.id);
         const toSend = [...r.lacks, ...(r.own ? r.own.samples : [])];
-        if (toSend.some(isNew) && !busy) {
+        if (toSend.some(isNew) && !busy && (asked || !host.quiet())) {
+          asked = false;
           let sent = false; busy = 'Sending objects to the K2000…'; render(); host.sync();
           try { sent = await sendLacks(r.lacks, s, open); if (sent && session === s) r = await look(); }
           catch (e) { if (session === s) { stop(); state = 'stopped'; detail = message(e); } }
@@ -678,15 +680,15 @@
       const n = session && session.slot;
       switch (state) {
         case 'searching': return 'Looking for a free program number and the keymaps in the K2000…';
-        case 'sending': case 'ready': return n ? `Program ${n} in the K2000, channel ${cfg.channel}` + otherBank() : 'Connecting…';
+        case 'sending': case 'ready': return n ? (host.label() ? host.label() + ': program' : 'Program') + ` ${n} in the K2000, channel ${cfg.channel}` + otherBank() : 'Connecting…';
         case 'blocked': return 'The K2000 has this program open in its own editor. Push EXIT there until you see Program mode.';
         case 'stopped': return detail;
       }
-      return detail || (host.keymap() ? 'Play the keymap on your K2000 while you edit it.' : 'Play the program on your K2000 while you edit it.');
+      return detail || (host.label() ? 'Play ' + host.label() + ' on your K2000.' : host.keymap() ? 'Play the keymap on your K2000 while you edit it.' : 'Play the program on your K2000 while you edit it.');
     }
     el.innerHTML = `<i class="lv-dot"></i><span id="lv-text" role="status"></span><button class="btn small" type="button" data-cmd="live" id="lv-main"></button><span id="lv-missing"></span><span class="tb-flex"></span>
       <button class="btn small" type="button" id="lv-hold"></button><input type="text" class="pe-val" id="lv-note" aria-label="Note" spellcheck="false" autocomplete="off">
-      <label class="lv-repeat"><input type="checkbox" id="lv-repeat"> Play after each change</label><button class="btn small" type="button" data-cmd="midiSettings">MIDI Settings…</button>`;
+      <label class="lv-repeat"><input type="checkbox" id="lv-repeat"> <span></span></label><button class="btn small" type="button" data-cmd="midiSettings">MIDI Settings…</button>`;
     function render() {
       const on = isOn();
       el.dataset.state = on ? state : state === 'stopped' ? 'stopped' : 'off';
@@ -698,18 +700,18 @@
       m.innerHTML = missing.length ? `<button class="btn small" type="button" id="lv-why">${missing.length === 1 ? '1 object does' : missing.length + ' objects do'} not match…</button>` : '';
       const h = $('#lv-hold', el); h.textContent = held ? '■ Stop Note' : '▶ Hold Note'; h.disabled = !on;
       if (document.activeElement !== $('#lv-note', el)) $('#lv-note', el).value = cfg.note;
-      $('#lv-repeat', el).checked = cfg.repeat;
+      $('#lv-repeat', el).checked = host.label() ? cfg.browse : cfg.repeat; $('.lv-repeat span', el).textContent = host.label() ? 'Play as you select' : 'Play after each change';
     }
     async function explain() {
       const r = await host.dialog('Objects That Do Not Match', `<p>The program plays objects that are different or missing in the K2000, so it can sound wrong or be silent there:</p><ul>${missing.map(x => '<li>' + esc(x) + '</li>').join('')}</ul>
         <p class="hint">${lacks.length ? 'KurzFiler can send the objects of this file to the K2000. You can also load this file from the disk of the K2000, into any bank, and then check again.' : 'Load the file that has these objects into the K2000 one time, into any bank. Then check again.'}</p>`,
         [{ label: 'Close', cancel: true }, { label: 'Check Again', value: 'check', primary: !lacks.length }, ...(lacks.length ? [{ label: 'Send to K2000…', value: 'send', primary: true }] : [])]);
-      if (r === 'send') declined.clear();
+      if (r === 'send') { declined.clear(); asked = true; }
       if (r && session && last) { checked = null; send(last); }
     }
     el.addEventListener('click', e => { if (e.target.id === 'lv-hold') hold(); else if (e.target.id === 'lv-why') explain(); });
     el.addEventListener('change', e => {
-      if (e.target.id === 'lv-repeat') { cfg.repeat = e.target.checked; store(); }
+      if (e.target.id === 'lv-repeat') { cfg[host.label() ? 'browse' : 'repeat'] = e.target.checked; store(); }
       if (e.target.id === 'lv-note') {
         try { const n = K.parseNote(e.target.value); if (!(n >= 0 && n <= 127)) throw 0; cfg.note = K.noteName(n); store(); if (held) noteOn(); }
         catch (x) { host.toast('"' + e.target.value + '" is not a note.', true); }
@@ -721,8 +723,10 @@
       if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.target.value = cfg.note; e.target.blur(); }
     });
+    /** looks again for the objects of the program, and asks again to send the ones that are not there */
+    function again() { if (!session) return; declined.clear(); checked = null; last = null; follow(); }
     window.addEventListener('pagehide', () => { if (session) stop(); });
 
-    return { follow, toggle, settings, isOn, render, openFromSynth, saveToSynth, readKeymap, play, gather, isInSynth, fromSynth: () => origins.size > 0, forget, keep, use, busy: () => !!busy, nameOf: (type, id) => names.get(type + '.' + id), log: () => log.slice() };
+    return { follow, again, browses: () => !!session && cfg.browse, toggle, settings, isOn, render, openFromSynth, saveToSynth, readKeymap, play, gather, isInSynth, fromSynth: () => origins.size > 0, forget, keep, use, busy: () => !!busy, nameOf: (type, id) => names.get(type + '.' + id), log: () => log.slice() };
   };
 })();
