@@ -10,6 +10,7 @@ KurzFiler for macOS can do these tasks:
 - Make and edit K2000 programs.
 - Send the program to a K2000 through MIDI while you edit it. Thus, you can hear each change.
 - Open programs from the memory of a K2000, edit them, and save them in the K2000 again.
+- Send and receive the keymaps, samples and effect of a program through MIDI.
 
 ![KurzFiler shows a sample and its waveform](docs/screenshot-sample.png)
 
@@ -95,6 +96,8 @@ KurzFiler makes a copy of the program in the K2000. The copy gets the highest fr
 
 ### Send keymaps, samples and effects
 
+![The window shows the objects that the K2000 does not have](docs/screenshot-send.png)
+
 A program can use keymaps, samples and an effect from its file. If the K2000 does not have them, the program is silent or has an incorrect sound. When you click **Hear on K2000** or **Save to K2000**, KurzFiler finds the objects that are missing and shows a list of them. Click **Send** to send them through MIDI.
 
 - KurzFiler writes only to free numbers from 200 thru 999. It uses the number from your file if that number is free. It does not replace or delete your objects.
@@ -104,7 +107,7 @@ A program can use keymaps, samples and an effect from its file. If the K2000 doe
 - The K2000 does not keep the sound of its samples when you set the power to off. KurzFiler finds this condition and can send the samples again. The old objects stay in the K2000. Delete them there if you do not need them.
 - If you stop a transfer, an incomplete sample can stay in the K2000. KurzFiler tells you its number. Delete it on the K2000.
 
-This function is new. We did a test with a K2000 that has OS 3.87. KurzFiler found the missing objects of a program and sent them. We did the other tests with a simulated K2000.
+This function is new. We did a test with a K2000 that has OS 3.87. KurzFiler found the missing objects of a program and sent them. Then the program had the correct sound. We did the other tests with a simulated K2000.
 
 ### Edit programs that are in a K2000
 
@@ -247,13 +250,13 @@ The GitHub workflow `.github/workflows/release.yml` builds the DMG file on a mac
 To make a release, do these steps:
 
 1. Set the new version number in `app/package.json`.
-2. Write the release text in `docs/release-notes/v<version>.md`. For example, `docs/release-notes/v2.2.0.md`.
+2. Write the release text in `docs/release-notes/v<version>.md`. For example, `docs/release-notes/v2.3.0.md`.
 3. Commit the changes and push them to `main`.
 4. Make a tag with the same version number, and push it:
 
    ```sh
-   git tag v2.2.0
-   git push origin v2.2.0
+   git tag v2.3.0
+   git push origin v2.3.0
    ```
 
 The workflow builds the DMG file and publishes the release. It adds the SHA-256 checksum to the release text.
@@ -261,7 +264,7 @@ The workflow builds the DMG file and publishes the release. It adds the SHA-256 
 As an alternative to step 4, make the tag on the GitHub website:
 
 1. Open the **Releases** page of the repository, and click **Draft a new release**.
-2. Type the new tag, for example `v2.2.0`. Make sure that the target is `main`.
+2. Type the new tag, for example `v2.3.0`. Make sure that the target is `main`.
 3. Click **Publish release**.
 
 The workflow then adds the title, the release text and the DMG file to this release. The release does not have the DMG file until the workflow is completed.
