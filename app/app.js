@@ -1,7 +1,7 @@
 /* KurzFiler for macOS — user interface. GPL v3 or later. */
 (function () {
   'use strict';
-  const K = window.KRZ;
+  const K = window.KRZ, M = window.K2M, P = window.K2P;
   const $ = (s, el) => (el || document).querySelector(s);
   const $$ = (s, el) => [...(el || document).querySelectorAll(s)];
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -64,7 +64,9 @@
   const state = {
     objects: new Map(), path: null, name: null, format: 'raw', saved: null,
     undo: [], redo: [], sel: new Set(), anchor: null, filter: 'all', search: '', sort: { col: 'hash', dir: 1 },
-    focusHash: null, editing: null
+    focusHash: null, editing: null,
+    synth: false,         // the document started with programs from the K2000
+    first: new Map()      // the objects as they were in the file or in the K2000
   };
   state.saved = state.objects;
   const dirty = () => state.objects !== state.saved;
@@ -101,9 +103,9 @@
   }
   function pruneSel() { for (const h of [...state.sel]) if (!state.objects.has(h)) state.sel.delete(h); }
   function resetDoc(objects, path, name, format) {
-    state.objects = objects; state.saved = objects; state.path = path; state.name = name; state.format = format || 'raw';
+    state.objects = objects; state.saved = objects; state.path = path; state.name = name; state.format = format || 'raw'; state.first = new Map(objects); state.synth = false;
     state.undo = []; state.redo = []; state.sel.clear(); state.anchor = null; state.focusHash = null;
-    stopAudio(); editor.close(); live.forget(); update();
+    stopAudio(); closeEditors(); live.forget(); update();
   }
 
   // ------------------------------------------------------------------ selection helpers
@@ -146,8 +148,9 @@
   // ------------------------------------------------------------------ rendering
   let rowsCache = [];
   function update() {
+    if (keymapEditor.isOpen()) keymapEditor.render();
     if (editor.isOpen()) editor.render(); // the list is hidden and is brought up to date when the editor closes
-    if (!editor.isOpen()) { renderSidebar(); renderTable(); renderInspector(); }
+    if (!editing()) { renderSidebar(); renderTable(); renderInspector(); }
     renderStatus(); syncCommands();
     live.follow();
   }
@@ -223,7 +226,7 @@
     if (inspectorKey && inspectorKey.obj === o) { refreshActions(); return; }
     inspectorKey = { obj: o };
     veloTab = 0; subSound = 0;
-    const head = `<div class="insp-head"><div><div class="insp-title">${esc(o.name) || '<i>unnamed</i>'}</div><div class="insp-sub">${o.typeName} ${o.id} · ${sizeOf(o).toLocaleString()} bytes</div></div></div>` + (isEnabled('editProgram') ? '<button class="btn edit" data-cmd="editProgram">Edit Program</button>' : '');
+    const head = `<div class="insp-head"><div><div class="insp-title">${esc(o.name) || '<i>unnamed</i>'}</div><div class="insp-sub">${o.typeName} ${o.id} · ${sizeOf(o).toLocaleString()} bytes</div></div></div>` + (isEnabled('editProgram') ? '<button class="btn edit" data-cmd="editProgram">Edit Program</button>' : isEnabled('editKeymap') ? '<button class="btn edit" data-cmd="editKeymap">Edit Keymap</button>' : '');
     let body = '';
     if (o instanceof K.KSample) body = sampleInspector(o);
     else if (o instanceof K.KKeymap) body = keymapInspector(o);
@@ -237,7 +240,7 @@
   function refreshActions() { const a = $('#insp-actions'); if (a) a.innerHTML = actionButtons(); }
   function actionButtons() {
     const b = (cmd, label) => commands[cmd].enabled() ? `<button class="btn small" data-cmd="${cmd}">${label}</button>` : '';
-    return [b('rename', 'Rename…'), b('duplicateProgram', 'Duplicate Program'), b('setRoot', 'Set Root Key…'), b('guessRoot', 'Guess Root'), b('newInstrument', 'New Instrument…'), b('newDrumset', 'New Drumset…'),
+    return [b('rename', 'Rename…'), b('duplicateProgram', 'Duplicate Program'), b('duplicateKeymap', 'Duplicate Keymap'), b('setRoot', 'Set Root Key…'), b('guessRoot', 'Guess Root'), b('newInstrument', 'New Instrument…'), b('newDrumset', 'New Drumset…'),
       b('compact', 'Compact Keymap'), b('velosplit', 'Velocity Split…'), b('selectDependants', 'Select Dependants'), b('selectUsers', 'Select Users'),
       b('exportWav', 'Export WAV…'), b('saveSelected', 'Save Selected…'), b('delete', 'Delete')].join('');
   }
@@ -273,7 +276,7 @@
   function keymapInspector(k) {
     const tabs = '<div class="velo-tabs" id="velotabs">' + K.LEVEL_NAMES.map((n, i) => `<button type="button" data-velo="${i}" class="${i === veloTab ? 'on' : ''}" title="Velocity level ${n} uses map ${k.velo[i] + 1}">${n}</button>`).join('') + '</div>';
     const deps = k.dependants();
-    return `<div class="card"><h4>Keyboard</h4>${tabs}<div class="kbd" id="kbd"></div><div class="kbd-legend"><span>C-1</span><span>C4</span><span>G9</span></div><p class="hint" id="kbd-info">Click a key to hear what it plays.</p></div>
+    return `<div class="card"><h4>Keyboard</h4>${tabs}<div class="kbd" id="kbd"></div><div class="kbd-legend"><span>C0</span><span>G10</span></div><p class="hint" id="kbd-info">Click a key to hear what it plays.</p></div>
       <div class="card"><h4>Keymap</h4><dl class="kv">${[['Velocity levels', k.numLevels()], ['Entries', k.entriesPerVel + 1 + ' × ' + k.centsPerEntry + ' cents'], ['Mode', k.compactable ? 'One sample per key (' + k.method + ')' : 'Single sample (' + k.method + ')'], ['Samples used', deps.length]].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></div>
       <div class="card"><h4>Uses samples</h4>${deps.length ? '<ul class="linklist">' + deps.map(h => linkItem(h)).join('') + '</ul>' : '<p class="hint">No samples.</p>'}</div>` + usersCard(k);
   }
@@ -351,7 +354,7 @@
   // ------------------------------------------------------------------ audio
   let actx = null, playing = null;
   function stopAudio() { if (playing) { try { playing.stop(); } catch (e) { } playing = null; const b = $('#play'); if (b) b.textContent = '▶ Play'; } }
-  function playHeader(s, hi, cents, loop) {
+  function playHeader(s, hi, cents, loop, volume = 0) {
     stopAudio();
     const h = s.headers[hi]; if (!h || !h.data || !h.data.length) { toast('This sample has no audio data in the file.'); return; }
     actx = actx || new (window.AudioContext || window.webkitAudioContext)();
@@ -362,7 +365,7 @@
     const src = actx.createBufferSource(); src.buffer = buf;
     src.playbackRate.value = Math.pow(2, (cents || 0) / 1200);
     if (loop && h.looped && h.sampleLoopStart < h.sampleEnd) { src.loop = true; src.loopStart = h.sampleLoopStart / rate; src.loopEnd = (h.sampleEnd + 1) / rate; }
-    const g = actx.createGain(); g.gain.value = .9; src.connect(g).connect(actx.destination);
+    const g = actx.createGain(); g.gain.value = .9 * Math.min(4, Math.pow(10, volume / 20)); src.connect(g).connect(actx.destination);
     src.onended = () => { if (playing === src) { playing = null; const b = $('#play'); if (b) b.textContent = '▶ Play'; } };
     src.start(); playing = src;
     if (src.loop) setTimeout(() => { if (playing === src) stopAudio(); }, 8000);
@@ -373,18 +376,92 @@
   const editor = window.createProgramEditor($('#editor'), {
     head: $('.tb-edit'),
     objects: () => state.objects, change, toast: (...a) => toast(...a), dialog: (...a) => dialog(...a),
-    rename: (h, name) => renameObjects([[h, name]]), synthName: (type, id) => live.nameOf(type, id),
+    rename: (h, name) => renameObjects([[h, name]]), synthName: (type, id) => live.nameOf(type, id), editKeymap, covered: () => keymapEditor.isOpen(),
     closed: () => { update(); if (state.focusHash !== null) scrollToHash(state.focusHash); $('#tablewrap').focus(); }
   });
 
+  // ------------------------------------------------------------------ keymap editor
+  /** It can be in front of the program editor, which then stays open behind it. */
+  const keymapEditor = window.createKeymapEditor($('#keymapeditor'), {
+    head: $('.tb-keymap'),
+    objects: () => state.objects, change, toast: (...a) => toast(...a), dialog: (...a) => dialog(...a), rename: (h, name) => renameObjects([[h, name]]),
+    hearIn: () => live.follow(),
+    /** plays a key on the K2000 if it is connected, or else on the Mac */
+    play(e, key, level) {
+      const note = M.noteOf(key); if (note < 128 && live.play(note, 16 * level + 8)) return;
+      const s = e.ss ? state.objects.get(K.makeHash(e.sid & 1023, K.T_SAMPLE)) : null; if (!(s instanceof K.KSample)) return stopAudio();
+      const i = Math.max(0, Math.min(s.headers.length - 1, e.ss - 1)); playHeader(s, i, (note - s.headers[i].rootkey) * 100 + e.tuning, true, e.vol / 2);
+    },
+    /** imports one audio file as a sample; assign(number, sound) returns the keymap that plays it */
+    async importSample(assign) {
+      const h = keymapEditor.hash(), [f] = await host.open('audio', false) || []; if (!f || keymapEditor.hash() !== h) return;
+      let s; try { if (K.detectKind(f.data) === 'krz') throw new Error('This is a Kurzweil file. Use Import in the list of objects.'); s = K.parseAudio(f.data, f.name); } catch (e) { return alertBox('Could not import', `<p><b>${esc(f.name)}</b></p><p>${esc(e.message)}</p>`); }
+      if (s.importWarning) toast(f.name + ': ' + s.importWarning, true);
+      const c = s.clone(); c.hash = freeHash(K.T_SAMPLE);
+      change('Import Sample', m => { m.set(c.hash, c); m.set(h, assign(c.id, 1)); });
+      toast('Imported ' + c.name + ' as sample ' + c.id);
+    },
+    copyFor(program, h) {
+      const k = copyKeymap(program, h); keymapEditor.close(); openKeymap(k, program);
+    },
+    closed: () => { if (editor.isOpen()) editor.render(true); if (editor.isOpen()) document.body.classList.add('editing'); update(); if (!editing()) { if (state.focusHash !== null) scrollToHash(state.focusHash); $('#tablewrap').focus(); } }
+  });
+  /** a number that no object has, and that no program or keymap uses for an object that is only in the K2000 */
+  function freeHash(type) {
+    const used = new Set(state.objects.keys()); for (const o of state.objects.values()) if (o instanceof K.KProgram || o instanceof K.KKeymap) for (const h of o.dependants()) used.add(h);
+    for (const from of [Math.max(200, settings.fillStart), 200]) for (let id = from; id < 1000; id++) if (!used.has(K.makeHash(id, type))) return K.makeHash(id, type);
+    throw new Error('No free object number left for ' + K.typeName(K.makeHash(200, type)) + 's.');
+  }
+  /** gives a program its own copy of a keymap: the hash of the copy */
+  function copyKeymap(program, h) {
+    const c = state.objects.get(h).clone(); c.hash = freeHash(K.T_KEYMAP);
+    change('Copy Keymap', m => { m.set(c.hash, c); m.set(program, m.get(program).withLinks(new Map([[h, c.hash]]))); });
+    toast('This program now uses keymap ' + c.id + ', which is a copy of ' + K.hashID(h)); return c.hash;
+  }
+  /** opens a keymap from a program. If other programs use it too, the user chooses if they get the changes. */
+  async function openShared(h, program) {
+    const others = K.users(state.objects, h).map(x => state.objects.get(x)).filter(p => p instanceof K.KProgram && p.hash !== program);
+    if (!others.length || M.whyNotEditable(state.objects.get(h))) return openKeymap(h, program);
+    const r = await dialog('Other Programs Use This Keymap', `<p>Keymap ${K.hashID(h)} is also in ${others.length === 1 ? 'this program' : 'these programs'}:</p><ul>${others.slice(0, 5).map(p => `<li>${p.id} ${esc(p.name)}</li>`).join('')}${others.length > 5 ? `<li>and ${others.length - 5} more</li>` : ''}</ul><p>With a copy, your changes go only to the program that you edit.</p>`,
+      [{ label: 'Change All Programs', value: 'all', left: true }, { label: 'Cancel', cancel: true }, { label: 'Use a Copy', value: 'copy', primary: true }]);
+    if (!r || editor.hash() !== program || !state.objects.has(h)) return;
+    openKeymap(r === 'copy' ? copyKeymap(program, h) : h, program);
+  }
+  const openKeymap = (h, program) => { stopAudio(); if (keymapEditor.open(h, program)) update(); };
+  /** opens a keymap of a program; if the file does not have it, the K2000 can send it */
+  async function editKeymap(program, id) {
+    if (!id) return toast('This layer has no keymap.');
+    const h = K.makeHash(id, K.T_KEYMAP); if (state.objects.has(h)) return openShared(h, program);
+    const rom = P.romKeymapName(id), name = rom || live.nameOf(133, id);
+    const r = await dialog('Read the Keymap from the K2000?', `<p>Keymap ${id}${name ? ' (' + esc(name) + ')' : ''} is ${rom ? 'built into the K2000' : 'not in this file'}. KurzFiler can read it from your K2000 through MIDI${rom ? ' and make a copy that you can edit. This program then uses the copy' : ''}.</p>`,
+      [{ label: 'Cancel', cancel: true }, { label: 'Read Keymap', primary: true }]);
+    if (!r) return;
+    const got = await live.readKeymap(id); if (!got || editor.hash() !== program) return;
+    const k = got.keymap; if (!got.inRam) k.hash = freeHash(K.T_KEYMAP);
+    change('Read Keymap', m => { m.set(k.hash, k); if (k.hash !== h) m.set(program, relink(m.get(program), id, k.id)); });
+    if (got.inRam) state.first.set(k.hash, k);
+    openKeymap(k.hash, program);
+  }
+  /** the program with another number for one of its keymaps */
+  function relink(p, id, to) {
+    const [k1, , k2] = P.LAYER_FIELDS.keymap;
+    for (let l = 0; l < p.numLayers(); l++) for (const fd of [k1, k2]) if (P.get(p, l, fd) === id) p = P.set(p, l, fd, to);
+    return p;
+  }
+  const editing = () => editor.isOpen() || keymapEditor.isOpen();
+  const commitEditors = () => { keymapEditor.commit(); editor.commit(); };
+  const closeEditors = () => { keymapEditor.close(); editor.close(); };
+
   // the connection to a K2000: update() tells it about every change, also about undo and redo
   const live = window.createLivePanel($('#livebar'), {
-    program: () => editor.isOpen() ? state.objects.get(editor.hash()) || null : null,
+    program: () => keymapEditor.program() || (editor.isOpen() ? state.objects.get(editor.hash()) || null : null),
+    keymap: () => keymapEditor.isOpen() ? state.objects.get(keymapEditor.hash()) || null : null, note: () => keymapEditor.note(),
+    changed: h => state.first.get(h) !== state.objects.get(h),
     objects: () => state.objects, toast: (...a) => toast(...a), dialog: (...a) => dialog(...a),
     /** programs that were read from the K2000 become a new document */
     async openPrograms(list) {
       if (!await askSaveChanges('opening programs from the K2000')) return false;
-      resetDoc(new Map(list.map(p => [p.hash, p])), null, 'From K2000', 'raw');
+      resetDoc(new Map(list.map(p => [p.hash, p])), null, 'From K2000', 'raw'); state.synth = true;
       return true;
     },
     opened() {
@@ -396,13 +473,14 @@
     async openFile() { const f = await host.open('krz', false); return f && f.find(Boolean) || null; },
     async saveFile(p, related) {
       const path = await host.save((p.name.trim() || 'Program').replace(/[\/\\:]/g, '-') + '.krz', 'krz'); if (!path) return false;
-      if (state.objects.size === 1) return writeDoc(path, 'krz', related);
-      try { if (await host.write(path, K.writeKRZ([p, ...related], 'krz'))) { toast('Saved ' + baseName(path) + withRelated(related)); return true; } }
+      const own = K.dependantsRecursive(state.objects, p.hash).map(h => state.objects.get(h));
+      if (state.objects.size === 1 + own.length) return writeDoc(path, 'krz', related);
+      try { if (await host.write(path, K.writeKRZ([p, ...own, ...related], 'krz'))) { toast('Saved ' + baseName(path) + withRelated(related)); return true; } }
       catch (e) { alertBox('Could not save', `<p>${esc(e.message)}</p>`); }
       return false;
     },
     /** nothing is lost any more if the K2000 has every program of a document that came from it */
-    savedToSynth() { if (!state.path && objList().every(o => o instanceof K.KProgram && live.isInSynth(o))) state.saved = state.objects; update(); }
+    savedToSynth() { if (!state.path && toSynth() && objList().every(o => !(o instanceof K.KProgram) || live.isInSynth(o))) state.saved = state.objects; update(); }
   });
 
   // ------------------------------------------------------------------ dialogs
@@ -444,7 +522,7 @@
 
   // ------------------------------------------------------------------ file operations
   async function askSaveChanges(verb) {
-    editor.commit();
+    commitEditors();
     if (!dirty()) return true;
     const name = state.path ? baseName(state.path) : 'Untitled';
     const r = await dialog('Save changes?', `<p>Do you want to save the changes you made to <b>${esc(name)}</b> before ${verb}?</p><p class="hint">Your changes will be lost if you don't save them.</p>`,
@@ -458,7 +536,7 @@
   async function openFiles(files) {
     files = files.filter(Boolean);
     if (!files.length) return;
-    editor.commit();
+    commitEditors();
     const krz = files.filter(f => K.detectKind(f.data) === 'krz');
     if (!krz.length) return importFiles(files);
     const first = krz[0];
@@ -473,7 +551,7 @@
     else toast('Opened ' + first.name + ' — ' + state.objects.size + ' objects');
   }
   async function importFiles(files, mergedIntoOpen) {
-    editor.close();
+    closeEditors();
     const incoming = []; const errors = [];
     for (const f of files) {
       try {
@@ -504,8 +582,12 @@
     }
     if (errors.length) toast(errors.join('  •  '), true);
   }
-  /** true for a document with programs from the K2000 */
-  const toSynth = () => live.fromSynth() && objList().every(o => o instanceof K.KProgram);
+  /** true for a document with programs from the K2000, and maybe the keymaps and samples that they use. A file with keymaps stays a file, also after its programs were saved in the K2000. */
+  function toSynth() {
+    if (!live.fromSynth()) return false;
+    const list = objList(), used = new Set(list.filter(o => o instanceof K.KProgram).flatMap(p => K.dependantsRecursive(state.objects, p.hash)));
+    return list.every(o => o instanceof K.KProgram || ((state.synth || !state.name) && used.has(o.hash)));
+  }
   /** programs from the K2000 go back there, or where the user wants; other documents are files */
   async function doSave(all) {
     if (toSynth()) return saveSynthPrograms(all);
@@ -515,8 +597,8 @@
   /** saves the program of the editor, or each program that the K2000 does not have in this version */
   async function saveSynthPrograms(all) {
     if (editor.isOpen() && !all) return live.saveToSynth();
-    const list = objList().filter(o => !live.isInSynth(o)), now = state.objects;
-    if (!list.length) { toast('The K2000 already has ' + (objList().length === 1 ? 'this program.' : 'these programs.')); return true; }
+    const list = objList().filter(o => o instanceof K.KProgram && !live.isInSynth(o)), now = state.objects;
+    if (!list.length) { toast('The K2000 already has ' + (objList().filter(o => o instanceof K.KProgram).length === 1 ? 'this program.' : 'these programs.')); return true; }
     for (const p of list) if (!await live.saveToSynth(p)) return false;
     if (state.objects === now) { state.saved = now; update(); }
     return true;
@@ -747,11 +829,24 @@
     editProgram: {
       enabled: () => selected().length === 1 && selected()[0] instanceof K.KProgram, run: () => { stopAudio(); if (editor.open(selected()[0].hash)) update(); }
     },
-    live: { enabled: () => editor.isOpen() && !live.busy(), run: () => live.toggle() },
+    editKeymap: { enabled: () => selected().length === 1 && selected()[0] instanceof K.KKeymap, run: () => openKeymap(selected()[0].hash) },
+    newKeymap: {
+      enabled: () => true, run: () => {
+        const k = M.newKeymap(K.hashID(freeHash(K.T_KEYMAP)), 'New Keymap');
+        change('New Keymap', m => { m.set(k.hash, k); }); state.filter = 'all'; state.search = ''; $('#search').value = ''; select([k.hash]); openKeymap(k.hash);
+      }
+    },
+    duplicateKeymap: {
+      enabled: () => selected().length === 1 && selected()[0] instanceof K.KKeymap, run: () => {
+        const k = selected()[0], c = k.clone(); c.hash = freeHash(K.T_KEYMAP);
+        change('Duplicate Keymap', m => { m.set(c.hash, c); }); select([c.hash]); toast('Keymap ' + k.id + ' was copied to ' + c.id);
+      }
+    },
+    live: { enabled: () => editing() && !live.busy(), run: () => live.toggle() },
     midiSettings: { enabled: () => !live.busy(), run: () => live.settings() },
     openFromSynth: { enabled: () => !live.busy(), run: () => live.openFromSynth() },
     saveToSynth: { enabled: () => editor.isOpen() && !live.busy(), run: () => live.saveToSynth() },
-    closeEditor: { enabled: () => editor.isOpen(), run: () => editor.close() },
+    closeEditor: { enabled: editing, run: () => (keymapEditor.isOpen() ? keymapEditor : editor).close() },
     newProgram: {
       enabled: () => true, run: () => {
         editor.commit();
@@ -791,7 +886,7 @@
       }
     },
     about: {
-      enabled: () => true, run: () => alertBox('About KurzFiler', `<div class="about"><div class="empty-mark">K</div><b style="font-size:16px">KurzFiler for macOS</b><br><small>Version 2.3 · native Apple Silicon</small>
+      enabled: () => true, run: () => alertBox('About KurzFiler', `<div class="about"><div class="empty-mark">K</div><b style="font-size:16px">KurzFiler for macOS</b><br><small>Version 2.4 · native Apple Silicon</small>
         <p>KurzFiler is a file manager for the Kurzweil K2000, K2500 and K2600 instruments. It also edits K2000 programs.</p>
         <p><small>It is a new version of KurzFiler by Marc Halbrügge and Sven Thoennissen (2001–2008).<br>Free software under the GNU General Public License, version 3 or later.</small></p></div>`)
     },
@@ -804,7 +899,8 @@
         <dt>Edit Program</dt><dd style="text-align:left">Double-click a K2000 program. Drag a slider, or type a value and push Return. Push an arrow key to change a value by one step. Hold Shift to change it by 10 steps. Push Esc to close the editor.</dd>
         <dt>New Program</dt><dd style="text-align:left">Makes a program with one layer that plays keymap 1, and opens it.</dd>
         <dt>Hear on K2000</dt><dd style="text-align:left">While you edit a program, KurzFiler sends each change through MIDI to a copy in your K2000. The copy gets the highest free number from 900 thru 999. If your K2000 does not have the keymaps, samples and effect of the program, click Send to send them.</dd>
-        <dt>Rename</dt><dd style="text-align:left">Double-click the name of a keymap or sample, or push Return. A name can have a maximum of 16 characters.</dd>
+        <dt>Edit Keymap</dt><dd style="text-align:left">Double-click a keymap. Click a key range to select it. Drag its edge to move it. To make a new range, drag across the keys. Then select a sample, or change the tuning and the volume.</dd>
+        <dt>Rename</dt><dd style="text-align:left">Select an object and push Return. You can also double-click the name of a sample. A name can have a maximum of 16 characters.</dd>
         <dt>New Instrument</dt><dd style="text-align:left">Makes a keymap and a program from the selected samples. Each sample plays at its root key and at the adjacent keys. Set the root keys first.</dd>
         <dt>New Drumset</dt><dd style="text-align:left">Makes a keymap and a program from the selected samples. Each sample gets one key. The first key is C0. The pitch of the samples does not change.</dd>
         <dt>Velocity Split</dt><dd style="text-align:left">Select keymaps. Then select the keymap that plays at each of the 8 velocity levels.</dd>
@@ -883,17 +979,17 @@
     if (ae && ae.matches && ae.matches('input[type=text], input[type=search], input[type=number], input:not([type])')) {
       // menu shortcuts while typing act on the text field
       if (cmd === 'selectAll') { ae.select(); return; }
-      if ((cmd === 'undo' || cmd === 'redo') && !(editor.isOpen() && !editor.typing())) { document.execCommand(cmd); return; }
+      if ((cmd === 'undo' || cmd === 'redo') && !(editing() && !editor.typing() && !keymapEditor.typing())) { document.execCommand(cmd); return; }
       if (cmd === 'delete') { document.execCommand('delete'); return; }
     }
     if ($('#dlg').open && cmd !== 'about') return;
     if (!isEnabled(cmd)) return;
-    if (editor.isOpen()) editor.commit();
+    commitEditors();
     try { await c.run(); } catch (e) { console.error(e); alertBox('Something went wrong', `<p>${esc(e.message || e)}</p>`); }
   }
   // while a program is edited, the list is hidden, so commands for the selected objects are off
   const EDITOR_COMMANDS = new Set(['new', 'open', 'revert', 'import', 'save', 'saveAs', 'undo', 'redo', 'fileInfo', 'fillMode', 'about', 'help', 'closeEditor', 'newProgram', 'duplicateProgram', 'live', 'midiSettings', 'openFromSynth', 'saveToSynth']);
-  const isEnabled = cmd => (!editor.isOpen() || EDITOR_COMMANDS.has(cmd)) && !!commands[cmd].enabled();
+  const isEnabled = cmd => (!editing() || EDITOR_COMMANDS.has(cmd)) && !!commands[cmd].enabled();
   function syncCommands() {
     const states = {};
     for (const k in commands) states[k] = isEnabled(k);
@@ -907,7 +1003,7 @@
   const MENU = [
     ['File', [['new', 'New', '⌘N'], ['open', 'Open…', '⌘O'], ['openFromSynth', 'Open from K2000…', '⇧⌘O'], ['revert', 'Revert'], ['import', 'Import…', '⌘I'], '-', ['remap', 'Remap IDs…'], '-', ['save', 'Save', '⌘S'], ['saveAs', 'Save As…', '⇧⌘S'], ['saveToSynth', 'Save to K2000…'], ['saveSelected', 'Save Selected…'], ['exportWav', 'Export Samples as WAV…', '⌘E'], '-', ['fileInfo', 'File Information', '⌘J']]],
     ['Edit', [['undo', 'Undo', '⌘Z'], ['redo', 'Redo', '⇧⌘Z'], '-', ['delete', 'Delete', '⌫'], '-', ['selectAll', 'Select All', '⌘A'], ['deselect', 'Deselect', '⌘D'], ['selectDependants', 'Select Dependants', '⌘↓'], ['selectUsers', 'Select Users', '⌘↑']]],
-    ['Object', [['rename', 'Rename', '↩'], '-', 'Sample', ['setRoot', 'Set Root Key…', '⌘R'], ['guessRoot', 'Guess Root from Name'], ['altStart', 'AltStart to SampleEnd'], ['play', 'Play Sample', 'Space'], '-', 'Keymap', ['compact', 'Compact Keymap'], ['velosplit', 'New Velocity Split Keymap…'], '-', 'Program', ['editProgram', 'Edit Program', '⌘P'], ['newProgram', 'New Program', '⇧⌘N'], ['duplicateProgram', 'Duplicate Program'], ['live', 'Hear on K2000', '⌘L'], ['midiSettings', 'MIDI Settings…'], ['newDrumset', 'New Drumset…'], ['newInstrument', 'New Instrument…']]],
+    ['Object', [['rename', 'Rename', '↩'], '-', 'Sample', ['setRoot', 'Set Root Key…', '⌘R'], ['guessRoot', 'Guess Root from Name'], ['altStart', 'AltStart to SampleEnd'], ['play', 'Play Sample', 'Space'], '-', 'Keymap', ['editKeymap', 'Edit Keymap', '⌘K'], ['newKeymap', 'New Keymap'], ['duplicateKeymap', 'Duplicate Keymap'], ['compact', 'Compact Keymap'], ['velosplit', 'New Velocity Split Keymap…'], '-', 'Program', ['editProgram', 'Edit Program', '⌘P'], ['newProgram', 'New Program', '⇧⌘N'], ['duplicateProgram', 'Duplicate Program'], ['live', 'Hear on K2000', '⌘L'], ['midiSettings', 'MIDI Settings…'], ['newDrumset', 'New Drumset…'], ['newInstrument', 'New Instrument…']]],
     ['Options', [['fillMode', 'Fill Mode…']]],
     ['Help', [['help', 'KurzFiler Help'], ['about', 'About KurzFiler']]]
   ];
@@ -974,6 +1070,7 @@
   tw.addEventListener('dblclick', e => {
     const td = e.target.closest('td.name'); const tr = e.target.closest('tr[data-h]');
     if (tr && state.objects.get(+tr.dataset.h) instanceof K.KProgram) run('editProgram');
+    else if (tr && state.objects.get(+tr.dataset.h) instanceof K.KKeymap) run('editKeymap');
     else if (td && tr) startInlineRename(+tr.dataset.h);
     else if (tr) { const o = state.objects.get(+tr.dataset.h); if (o instanceof K.KSample) run('play'); }
   });
@@ -985,11 +1082,11 @@
     // shortcuts handled by the native menu in the app; here for the browser version
     if (!host.native && mod && !e.altKey) {
       const k = e.key.toLowerCase();
-      const map = { n: e.shiftKey ? 'newProgram' : 'new', p: 'editProgram', o: e.shiftKey ? 'openFromSynth' : 'open', s: e.shiftKey ? 'saveAs' : 'save', i: 'import', e: 'exportWav', z: e.shiftKey ? 'redo' : 'undo', y: 'redo', d: 'deselect', r: 'setRoot', j: 'fileInfo', l: 'live' };
+      const map = { n: e.shiftKey ? 'newProgram' : 'new', p: 'editProgram', k: 'editKeymap', o: e.shiftKey ? 'openFromSynth' : 'open', s: e.shiftKey ? 'saveAs' : 'save', i: 'import', e: 'exportWav', z: e.shiftKey ? 'redo' : 'undo', y: 'redo', d: 'deselect', r: 'setRoot', j: 'fileInfo', l: 'live' };
       if (k === 'a' && !inField) { e.preventDefault(); run('selectAll'); return; }
       if (map[k]) { e.preventDefault(); run(map[k]); return; }
     }
-    if (editor.isOpen()) { if (e.key === 'Escape') { e.preventDefault(); run('closeEditor'); } return; }
+    if (editing()) { if (e.key === 'Escape') { e.preventDefault(); run('closeEditor'); } return; }
     if (inField) return;
     if (mod && e.key === 'ArrowDown') { e.preventDefault(); run('selectDependants'); return; }
     if (mod && e.key === 'ArrowUp') { e.preventDefault(); run('selectUsers'); return; }
@@ -1039,6 +1136,6 @@
   }
 
   // expose for automated tests
-  window.kf = { state, run, commands, openFiles, importFiles, K, editor, live };
+  window.kf = { state, run, commands, openFiles, importFiles, K, editor, keymapEditor, live };
   update();
 })();

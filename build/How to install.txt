@@ -1,4 +1,4 @@
-KurzFiler for macOS 2.3 (Apple Silicon)
+KurzFiler for macOS 2.4 (Apple Silicon)
 =======================================
 
 REQUIREMENTS
@@ -33,6 +33,8 @@ OPERATION
   1. Set the root keys of the samples. Use Set Root Key or Guess Root.
   2. Select the samples.
   3. Select Object > New Instrument or Object > New Drumset.
+- To edit a keymap, double-click it. Drag the edge of a key range to
+  move it. Drag across the keys to make a new key range.
 - To save a file for an instrument, use Save As. Select K2000 (.krz),
   K2500 (.k25) or K2600 (.k26). An older instrument does not have all the
   program functions. KurzFiler removes these functions when you save a

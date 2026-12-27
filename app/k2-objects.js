@@ -24,13 +24,17 @@
   /** a keymap in the short form, which leaves out the parts that no entry uses. The K2000 does the same when it stores one. */
   function keymap(hash, name, data) {
     if (data.length < KEYMAP_HEAD || data.length !== keymapSize(data)) throw new Error('Keymap ' + K.hashID(hash) + ' has a form that KurzFiler does not know.');
-    const k = K.KKeymap.parse(hash, name, data), all = k.maps.flat();
-    if (k.method !== 0x17) return k;
+    const k = K.KKeymap.parse(hash, name, data);
+    return k.method === 0x17 ? pack(k) : k;
+  }
+  /** leaves out the parts that no entry of a keymap in the long form (method 17h) uses. It changes the keymap and returns it. */
+  function pack(k) {
+    const all = k.maps.flat();
     const range = f => all.reduce(([a, b], e) => [Math.min(a, e[f]), Math.max(b, e[f])], [Infinity, -Infinity]);
     const [t0, t1] = range('tuning'), [s0, s1] = range('sid'), used = f => all.some(e => e[f] !== 0);
     k.method = (used('tuning') ? t0 >= -128 && t1 < 127 ? 8 : 16 : 0) | (used('vol') ? 4 : 0);
     if (s0 === s1) { k.sampleId = s0; if (used('ss')) k.method |= 1; } else { k.sampleId = 0; k.method |= 3; }
-    k.raw = null;
+    k.entrySizeField = k.entrySize; k.raw = null;
     return k;
   }
   const effect = (hash, name, data) => new K.KDefault(hash, name, data);
@@ -76,11 +80,12 @@
     for (const e of c.maps.flat()) e.sid = to(e.sid);
     return c;
   }
-  /** what a keymap has for each velocity level and each key, whatever its form is */
-  const keys = k => k.velo.map(v => Array.from({ length: 128 }, (_, i) => {
+  /** what a keymap has for each velocity level and each of its 128 keys, whatever its form is: { tuning, vol, sid, ss } */
+  const entries = k => k.velo.map(v => Array.from({ length: 128 }, (_, i) => {
     const c = 100 * i, e = k.maps[v][Math.min(k.entriesPerVel, c < k.basePitch ? 0 : Math.trunc(c / k.centsPerEntry))];
-    return [((k.method & 0x18) === 0x18 ? e.tuning - c : e.tuning) & 0xffff, e.vol, k.method & 2 ? e.sid : k.sampleId, e.ss].join();
-  }).join(';')).join('|');
+    return { tuning: ((k.method & 0x18) === 0x18 ? e.tuning - c : e.tuning) << 16 >> 16, vol: e.vol, sid: k.method & 2 ? e.sid : k.sampleId, ss: e.ss };
+  }));
+  const keys = k => entries(k).map(l => l.map(e => [e.tuning, e.vol, e.sid, e.ss].join()).join(';')).join('|');
   /** Map: sample id in the file -> sample id in the keymap that the K2000 sent, at the same keys */
   function samePlaces(k, data) {
     const out = new Map(); let other; try { other = keys(K.KKeymap.parse(k.hash, k.name, data)).split(/[;|]/); } catch (e) { return out; }
@@ -89,6 +94,19 @@
   }
   /** true if the bytes that the K2000 sent are the same keymap */
   const sameKeymap = (k, data) => data.length >= KEYMAP_HEAD && data.length === keymapSize(data) && keys(K.KKeymap.parse(k.hash, k.name, data)) === keys(k);
+
+  /** the same for the body of a keymap */
+  const sameKeymapData = (body, data) => sameKeymap(K.KKeymap.parse(0, '', body), data);
+  /**
+   * compares a keymap with the one that the K2000 sent, apart from the numbers of the samples: null if they are
+   * different, or a Map: sample id in the file -> sample id in the K2000. The caller must compare these samples.
+   */
+  function sameWithSamples(k, data) {
+    if (data.length < KEYMAP_HEAD || data.length !== keymapSize(data)) return null;
+    const other = entries(K.KKeymap.parse(k.hash, k.name, data)).flat(), to = new Map(), from = new Map();
+    const pair = (m, a, b) => { if (!m.has(a)) m.set(a, b); return m.get(a) === b; };
+    return entries(k).flat().every((e, i) => { const o = other[i]; return e.tuning === o.tuning && e.vol === o.vol && e.ss === o.ss && pair(to, e.sid, o.sid) && pair(from, o.sid, e.sid); }) ? to : null;
+  }
 
   /** true if the file has all the data that this sample needs from the sample memory */
   const hasSound = s => s.headers.length > 0 && s.headers.every(h => h.needsLoad ? !!h.data && h.data.length === 2 * h.frames : !(h.flags & IN_RAM));
@@ -112,5 +130,5 @@
     const plain = x => x.clone().bodyWith(x.headers.map(() => 0));
     try { const a = plain(s), b = plain(sample(s.hash, s.name, data).sample); return a.length === b.length && a.every((v, i) => v === b[i]); } catch (e) { return false; }
   }
-  return { KEYMAP_HEAD, keymapSize, keymap, effect, sample, takeSound, moveKeymap, samePlaces, sameKeymap, hasSound, framesOf, soundOf, sampleBody, sameSample };
+  return { KEYMAP_HEAD, keymapSize, keymap, pack, entries, effect, sample, takeSound, moveKeymap, samePlaces, sameKeymap, sameKeymapData, sameWithSamples, hasSound, framesOf, soundOf, sampleBody, sameSample };
 });

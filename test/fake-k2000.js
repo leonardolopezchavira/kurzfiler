@@ -101,8 +101,8 @@
         if (!ok) return nak([0, 0, 0], size, 2);
         if (d.length !== n3(9)) throw new Error('size');
         if (this.damage || (this.breakWrites === id && this.breaks-- > 0)) d[4] ^= 1;
-        // Only a program, or the sample that a dump just made, may be written over. The rest must go to free numbers.
-        if (type !== 132 && o && !(type === 134 && o.name === 'New Sample')) throw new Error('WRITE over ' + type + ' ' + id);
+        // Only a program, the copy of a keymap that is edited, or the sample that a dump just made, may be written over. The rest must go to free numbers.
+        if (type !== 132 && o && !(type === 134 && o.name === 'New Sample') && !(type === 133 && o.name === 'KurzFiler Edit')) throw new Error('WRITE over ' + type + ' ' + id);
         if (type === 113 && (id < 200 || id % 100 > 9)) return nak([0, 0, 0], size, 3);
         if (type === 134) for (let i = 0; i <= (d[2] << 8 | d[3]); i++) if (d[13 + 32 * i] & 0x40) throw new Error('a sample in memory with the flag of a file');
         this.put(type, id, nm, type === 132 ? pack(d) : type === 133 && d[3] === 0x17 ? (() => { throw new Error('expanded keymap: the simulator cannot pack it'); })() : d); return out(2, [...head, 0, 0, 0, ...size]);

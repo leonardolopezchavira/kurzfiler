@@ -7,7 +7,7 @@
  *
  * Safety: this file has no messages that delete or move objects. Session writes only to a number that was free, or
  * that still holds the copy it wrote there before. The one exception is saveProgram with an original: the user asked
- * to replace that program. A sample dump to a number that is in use would replace the sample, so sendSample makes
+ * to replace that program. While a keymap is edited, its copy has a number of its own under the same rule. A sample dump to a number that is in use would replace the sample, so sendSample makes
  * sure that the number is free.
  */
 (function (root, factory) {
@@ -168,13 +168,14 @@
 
   // ---------------------------------------------------------------- session
   const FIRST_SLOT = 999, LAST_SLOT = 900;
+  const KEYMAP_COPY = 'KurzFiler Edit'; // the name of the copy of a keymap. No keymap of a file is looked for under it.
   const MAX_SPAN = 16;            // larger changes are sent as a whole program, so that the K2000 never has half of one
   const WHOLE = 1024, PART = 256; // programs over 1024 bytes are read back in parts of 256 bytes
   const BYTES_PER_MS = 3.125;     // speed of MIDI
   class LiveError extends Error { }
 
   /**
-   * opts: { send(bytes), dev, channel, reselect, saved, status(state, detail), sent(), store(saved), log(text), times }
+   * opts: { send(bytes), dev, channel, reselect, saved, savedKeymap, status(state, detail), sent(), store(saved), storeKeymap(saved), log(text), times }
    * States: searching, sending, ready, blocked (the program is open in the editor of the K2000), stopped.
    */
   class Session {
@@ -185,6 +186,7 @@
       this.have = null;           // what the K2000 has: { name, data }
       this.info = null;           // how the K2000 describes our copy, to notice if something else is there
       this.verified = false; this.stopped = false;
+      this.keymapSlot = null; this.keymapInfo = null; this.keymapHave = null; this.keymapWant = null; this.keymapVerified = false; // the same for the copy of a keymap
       this._waiting = null; this._queue = Promise.resolve(); this._pumping = false;
       this._timers = new Set(); this._selectTimer = null; this._selectedAt = -Infinity;
     }
@@ -245,11 +247,11 @@
     }
 
     // -------------------------------------------------------------- other objects that are in the K2000
-    /** reads a keymap, an effect or the headers of a sample: { id, name, inRam, data }; null if it does not exist. Built-in ones have no data. */
-    loadObject(type, id) { return this._exclusive(() => this._loadObject(type, id)); }
-    async _loadObject(type, id) {
+    /** reads a keymap, an effect or the headers of a sample: { id, name, inRam, data }; null if it does not exist. Built-in ones have no data, unless rom is true. */
+    loadObject(type, id, rom) { return this._exclusive(() => this._loadObject(type, id, rom)); }
+    async _loadObject(type, id, rom) {
       const i = await this._dir(type, id); if (!i.size) return null;
-      const o = { id, name: i.name.trimEnd(), inRam: i.inRam, data: null }; if (!i.inRam) return o;
+      const o = { id, name: i.name.trimEnd(), inRam: i.inRam, data: null }; if (!i.inRam && !rom) return o;
       let r = null;
       for (let n = 0; n < 2 && !(r && r.ok) && !this.stopped; n++) {
         let size = i.size;
@@ -473,22 +475,69 @@
       }
       throw new LiveError('The K2000 has no free program number from ' + LAST_SLOT + ' to ' + FIRST_SLOT + '. Delete a program there that you do not need.');
     }
-    /** the program that the K2000 must have now. Only the newest one is sent, so this can be called at any speed. */
-    follow(name, data) {
-      this.want = { name: asciiName(name) || 'KurzFiler', data };
+    /** the number for the copy of the keymap that is edited: the one of the last time if it still has that copy, or a free one */
+    findKeymapSlot() {
+      return this._exclusive(async () => {
+        if (this.keymapSlot !== null) return this.keymapSlot;
+        const s = this.o.savedKeymap, type = TYPE.KEYMAP, used = new Set((await this._list(type, 9)).map(i => i.id));
+        if (s && s.id >= LAST_SLOT && s.id <= FIRST_SLOT && used.has(s.id)) {
+          const i = await this._dir(type, s.id);
+          if (i.size && i.inRam && i.name.trimEnd() === KEYMAP_COPY) {
+            const data = Uint8Array.from(s.data), there = await this._loadObject(type, s.id);
+            if (there && O.sameKeymapData(data, there.data)) { this._log('Using keymap ' + s.id + ' again; it still holds the last copy.'); this.keymapInfo = i; this.keymapHave = data; return this.keymapSlot = s.id; }
+          }
+        }
+        for (let id = FIRST_SLOT; id >= LAST_SLOT; id--) if (!used.has(id) && !(await this._dir(type, id)).size) { this._log('Keymap ' + id + ' is free.'); return this.keymapSlot = id; }
+        throw new LiveError('The K2000 has no free keymap number from ' + LAST_SLOT + ' to ' + FIRST_SLOT + '. Delete a keymap there that you do not need.');
+      });
+    }
+    /** makes the copy of the keymap the same as the wanted one: 'same', 'changed' or 'blocked' */
+    async _bringKeymap() {
+      const type = TYPE.KEYMAP; let changed = false;
+      for (let tries = 0; ;) {
+        const data = this.keymapWant, id = this.keymapSlot;
+        if (!data || id === null || (this.keymapHave && same(this.keymapHave, data))) return changed ? 'changed' : 'same';
+        this._status('sending');
+        const i = await this._dir(type, id), info = this.keymapInfo;
+        if (i.size && !(info && i.inRam && i.size === info.size && i.name === info.name)) throw new LiveError('Keymap ' + id + ' in the K2000 is not the copy that KurzFiler made. It was not replaced. Start again to use another number.');
+        const r = await this._ask(write(this.o.dev, type, id, KEYMAP_COPY, data), x => (x.msg === MSG.DACK || x.msg === MSG.DNAK) && x.type === type && x.id === id);
+        this._log('WRITE Keymap ' + id + ', ' + data.length + ' bytes: ' + this._answer(r));
+        if (this.stopped) throw new LiveError('stopped');
+        if (r && r.msg === MSG.DNAK && r.code === NAK.EDITED) return 'blocked';
+        if (r && r.msg === MSG.DNAK && r.code !== NAK.CHECKSUM) throw new LiveError(r.code === NAK.FULL ? 'The program memory of the K2000 is full.' : 'The K2000 refused the keymap (code ' + r.code + ').');
+        const now = await this._dir(type, id); this.keymapInfo = now.size ? now : null;
+        if (!r || r.msg === MSG.DNAK) { this.keymapHave = null; if (++tries > 3) throw new LiveError('The K2000 did not accept the keymap. Stop, and then start again.'); continue; }
+        if (!this.keymapVerified) {
+          const back = await this._loadObject(type, id), good = !!back && back.inRam && O.sameKeymapData(data, back.data);
+          this._log('Keymap ' + id + (good ? ' is the same as sent' : ' is NOT the same as sent'));
+          if (!good) throw new LiveError('The keymap that came back from the K2000 is not the same as the one that was sent. Nothing more was sent. Please keep the MIDI log.');
+          this.keymapVerified = true;
+        }
+        tries = 0; changed = true; this.keymapHave = data;
+        if (this.o.storeKeymap) this.o.storeKeymap({ id, data: Array.from(data) });
+      }
+    }
+    /**
+     * The program that the K2000 must have now, and the keymap (data in the form of a file) for the number of
+     * findKeymapSlot, if the program plays one that is edited. Only the newest ones are sent, so this can be called at any speed.
+     */
+    follow(name, data, keymap) {
+      this.want = { name: asciiName(name) || 'KurzFiler', data }; this.keymapWant = keymap || null;
       this._pump();
     }
     _pump() {
       if (this._pumping || this.stopped) return;
       this._pumping = true;
       this._exclusive(async () => {
-        const r = await this._bring(() => this.want, true);
+        const keymap = await this._bringKeymap(), before = this.have, r = keymap === 'blocked' ? keymap : await this._bring(() => this.want, true);
+        if (r === 'ok' && keymap === 'changed' && this.have === before) { if (this.o.reselect) this._select(); if (this.o.sent) this.o.sent(); }
         if (r === 'blocked') { this._status('blocked'); this._later(this.t.retry, () => this._pump()); }
         else if (r === 'ok') this._status('ready');
       }).catch(e => { if (!this.stopped) this._fail(e); }).finally(() => {
         this._pumping = false;
         // an edit that came in after the last comparison
-        if (!this.stopped && this.want && this.have && !this._timers.size && !(this.have.name === this.want.name && same(this.have.data, this.want.data))) this._pump();
+        const late = this.want && this.have && !(this.have.name === this.want.name && same(this.have.data, this.want.data)), keymapLate = this.keymapWant && this.keymapHave && !same(this.keymapHave, this.keymapWant);
+        if (!this.stopped && !this._timers.size && (late || keymapLate)) this._pump();
       });
     }
     /** makes the copy the same as what wanted() returns: 'ok', 'blocked' or 'stopped' */
@@ -576,5 +625,5 @@
     }
   }
 
-  return { MSG, TYPE, NAK, FIRST_SLOT, LAST_SLOT, LiveError, asciiName, dir, dirBank, readObject, dump, load, write, parse, selectProgram, parseDump, dumpSeconds, MAX_DUMP, programBytes, fileSegments, changedSpan, same, Session };
+  return { MSG, TYPE, NAK, FIRST_SLOT, LAST_SLOT, KEYMAP_COPY, LiveError, asciiName, dir, dirBank, readObject, dump, load, write, parse, selectProgram, parseDump, dumpSeconds, MAX_DUMP, programBytes, fileSegments, changedSpan, same, Session };
 });
