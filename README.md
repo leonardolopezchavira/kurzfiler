@@ -1,6 +1,6 @@
 # KurzFiler for macOS
 
-KurzFiler for macOS is a file manager for the **Kurzweil K2000, K2500 and K2600** instruments. It is a new version of the original KurzFiler program. It operates natively on Mac computers with Apple Silicon. It does not use Java. It also has an editor for K2000 programs.
+KurzFiler for macOS is a file manager for the **Kurzweil K2000, K2500 and K2600** instruments. It is a new version of the original KurzFiler. It is a native application for Mac computers with Apple Silicon. It does not use Java. It also has an editor for K2000 programs.
 
 KurzFiler for macOS can do these tasks:
 
@@ -8,8 +8,8 @@ KurzFiler for macOS can do these tasks:
 - Change WAV and AIFF audio into K2000 samples.
 - Make programs and keymaps from these samples.
 - Make and edit K2000 programs.
-- Send the program to a K2000 through MIDI while you edit it, so that you hear each change.
-- Open the programs that are in a K2000, edit them and save them there again.
+- Send the program to a K2000 through MIDI while you edit it. Thus, you can hear each change.
+- Open programs from the memory of a K2000, edit them, and save them in the K2000 again.
 
 ![KurzFiler shows a sample and its waveform](docs/screenshot-sample.png)
 
@@ -17,20 +17,20 @@ KurzFiler for macOS can do these tasks:
 
 KurzFiler for macOS has all the functions of the original KurzFiler (versions 1.1d and 1.2):
 
-- Open, join and save Kurzweil files. Use **Save As** to save a file for the K2000 (`.krz`), the K2500 (`.k25`) or the K2600 (`.k26`). When you save a file for an older instrument, KurzFiler removes the program functions that the older instrument does not have.
+- Open, join and save Kurzweil files. Use **Save As** to save a file for the K2000 (`.krz`), the K2500 (`.k25`) or the K2600 (`.k26`). An older instrument does not have all the program functions. KurzFiler removes these functions when you save a file for that instrument.
 - Import audio files as samples. KurzFiler accepts these formats:
   - **WAV**: 8-bit, 16-bit, 24-bit and floating point, mono and stereo. KurzFiler reads the loop and the root key from the `smpl` chunk.
   - **AIFF** and **AIFF-C**.
   - Amiga **IFF 8SVX**.
 - Export samples as WAV files. The WAV file contains the loop and the root key.
-- Rename and delete objects. When you delete an object, you can also delete the dependants that no other object uses. You can undo and redo all changes.
+- Rename and delete objects. When you delete an object, you can also delete the dependants that no other object uses. You can undo and redo all changes to objects.
 - Use **Set Root Key**, **Guess Root from Name** and **AltStart to SampleEnd**.
-- Use **New Instrument** to make a chromatic keymap. KurzFiler fills the gaps between the samples.
+- Use **New Instrument** to make a chromatic keymap. KurzFiler also uses the samples for the keys between the root keys.
 - Use **New Drumset** and **Velocity Split Keymap**.
 - Use **Compact Keymap** (KCompact). This function puts all the samples of a keymap into one sample with many root keys.
 - Use **Select Dependants**, **Select Users**, **Save Selected**, **Remap IDs** and **File Information**.
 - Select a **Fill mode**:
-  - **Fill**: KurzFiler gives new objects the first free IDs after a start number. The default start number is 200.
+  - **Fill**: KurzFiler gives new objects the first free IDs after a start number. The initial start number is 200.
   - **Append**.
   - **Merge**.
 
@@ -44,16 +44,16 @@ These functions are new in this version:
 
 ### Program editor
 
-The program editor changes the settings of K2000 programs. Double-click a program to open it, or click **New Program**.
+The program editor changes the parameters of K2000 programs. Double-click a program to open it, or click **New Program**.
 
 ![The program editor shows an algorithm](docs/screenshot-program.png)
 
 - The list on the left shows the layers. You can add, duplicate, delete and move layers.
-- The tabs show the settings of the selected layer: key range, keymap, pitch, algorithm, envelopes, LFOs, ASRs, FUNs and output. Click **Program** in the list to see the effect and the other settings that all the layers use.
+- The tabs show the parameters of the selected layer: key range, keymap, pitch, algorithm, envelopes, LFOs, ASRs, FUNs and output. Click **Program** in the list to see the effect and the other parameters that all the layers use.
 - Drag a slider, or type a value and push Return. For example, type `C4`, `1.2k` or `250ms`. KurzFiler selects the nearest value that the K2000 has.
 - Push the Up Arrow and Down Arrow keys to change a value one step at a time. Hold Shift to change it by 10 steps.
-- In the envelope graph, drag a point up or down to change the level. Drag it left or right to change the time.
-- To use a different algorithm, select its number or click **Show All**. KurzFiler keeps the functions that the new algorithm also permits.
+- In the envelope graph, drag a point up or down to change the level. Drag it to the left or to the right to change the time.
+- To use a different algorithm, select its number or click **Show All**. KurzFiler keeps the functions that the new algorithm can also use.
 - You can undo each change.
 
 ![The program editor shows the envelopes](docs/screenshot-envelopes.png)
@@ -62,53 +62,65 @@ The editor has these limits:
 
 - The Mac does not play the sound of a program. To hear it, connect a K2000. Refer to [Hear changes on a K2000](#hear-changes-on-a-k2000).
 - It edits only K2000 programs. KurzFiler keeps programs for the K2500 and the K2600, but the editor does not open them.
-- If a program contains data that KurzFiler does not know, KurzFiler keeps the program as it is and shows a message.
+- KurzFiler does not change a program that contains unknown data. When you open this program in the editor, KurzFiler shows a message.
 
 ### Hear changes on a K2000
 
 ![The bar below the editor shows the connection](docs/screenshot-live.png)
 
-This function is new. We did a first test with a real K2000 (OS 3.87): the program played, and a change of the pitch was heard. We did the other tests with a simulated K2000. **Save the memory of your K2000 to a disk before you use it.**
+**CAUTION: Save the data in the K2000 memory to a disk before you use this function. KurzFiler writes data to this memory.**
 
-You must have a MIDI interface that is connected to MIDI In and MIDI Out of the K2000.
+This function is new. We did a test with a K2000 that has OS 3.87. The K2000 played a new program, and a change of the pitch had an effect on the sound. We did the other tests with a simulated K2000.
 
-1. Load the file into the K2000 one time. You can load it into any bank. The K2000 must have the keymaps and samples of the program. KurzFiler finds them by their names and does not change the numbers in your file.
+You must have a MIDI interface. Connect it to the **MIDI In** and **MIDI Out** connectors of the K2000.
+
+1. If the program uses keymaps, samples or effects from its file, load the file into the K2000 one time. Select an empty bank, and use the **Append** method.
 2. Set the K2000 to Program mode.
 3. Open the program in KurzFiler.
 4. Click **Hear on K2000** below the editor.
-5. Play the keyboard, or click **Hold Note**. Then change the settings.
+5. Play the keyboard, or click **Hold Note**.
+6. Change the parameters.
+7. To keep the changes on your Mac, save the file.
 
-KurzFiler copies the program to a free program number in the K2000. It starts at 999 and goes down to 900. It selects this copy on the MIDI channel and sends each change to it. KurzFiler does not change your other programs, and it does not delete objects. The copy stays in the K2000 when you click **Stop**. Save the file in KurzFiler to keep the changes on your Mac.
+KurzFiler finds each keymap and effect by its name and by the last two digits of its number. It does not change the numbers in your file.
 
-- **Play after each change** plays a short note each time that you change a setting.
-- **MIDI Settings** has the MIDI ports, the MIDI channel, the SysEx ID and a log of the messages.
+KurzFiler makes a copy of the program in the K2000. The copy gets the highest free number from 900 thru 999. KurzFiler selects this copy on the MIDI channel and sends each change to it. It does not change your other programs, and it does not delete objects. When you click **Stop**, the copy stays in the K2000.
+
+- **Play after each change** plays a short note each time that you change a parameter.
+- **MIDI Settings** shows the MIDI interface, the MIDI channel, the SysEx ID and a list of the MIDI messages.
 - If the K2000 does not have a keymap or effect that the program uses, KurzFiler shows a message.
-- If the K2000 selects a different program, set **PChgType** to Extended or Kurzweil on its MIDI XMIT page.
+- If the K2000 selects a different program, set **PChgType** to **Extended** or **Kurzweil**. This parameter is on the **XMIT** page of the K2000 MIDI mode.
 
 ### Edit programs that are in a K2000
 
 ![The list of the programs in a K2000](docs/screenshot-from-k2000.png)
 
-You can edit a program that is in your K2000 but not on your Mac. This function is new. With a real K2000 (OS 3.87), KurzFiler listed the programs and saved a changed program. We tested the replacement of a program, and large programs, only with a simulated K2000. **Save the memory of your K2000 to a disk before you use it.**
+**CAUTION: Save the data in the K2000 memory to a disk before you use this function. KurzFiler writes data to this memory.**
 
-1. Connect MIDI In and MIDI Out of the K2000. Set the K2000 to Program mode.
-2. Click **From K2000**. KurzFiler shows the programs in 200 to 999.
-3. Select a program and click **Open**. To open more than one program, hold Command.
-4. Edit the program. To hear the changes, click **Hear on K2000**.
-5. Click **Save**, or **Save to K2000** below the editor. Then select where to save the program:
-   - **To a new program number**: The original program stays as it is. This is the usual selection.
-   - **Replace program**: The new version replaces the original program.
+You can edit a program that is in your K2000 but not on your Mac. This function is new. We did a test with a K2000 that has OS 3.87. KurzFiler showed the correct list of programs, and it saved a changed program with a new number. We used only a simulated K2000 for the tests of **Replace program** and of large programs.
+
+1. Connect the MIDI interface to the **MIDI In** and **MIDI Out** connectors of the K2000.
+2. Set the K2000 to Program mode.
+3. Click **From K2000**. KurzFiler shows the programs from 200 thru 999.
+4. Select a program. To select more than one program, hold the Command key.
+5. Click **Open**.
+6. Edit the program. To hear the changes, click **Hear on K2000**.
+7. Click **Save**, or click **Save to K2000** below the editor.
+8. Select one of these functions:
+   - **To a new program number**: KurzFiler saves the program with a free number. The initial program does not change.
+   - **Replace program**: The new version replaces the initial program.
    - **To a .KRZ file on this Mac**: The file contains only the program. The keymaps, samples and effects stay in the K2000.
+9. Click **Save**.
 
-When you replace a program, KurzFiler does these checks:
+When you replace a program, KurzFiler does these steps:
 
-- It makes sure that the K2000 still has the program that KurzFiler read. If the program changed, KurzFiler does not replace it.
-- It sends a copy of the new version to a free number from 999 down and reads the copy back.
-- It replaces the program and reads it back. If there is an error, KurzFiler writes the original program again.
+1. It compares the program in the K2000 with the program that you opened. If they are different, KurzFiler does not replace the program.
+2. It sends a test copy of the new version to the highest free number from 900 thru 999. Then it reads the copy to make sure that it is correct. The copy stays in the K2000.
+3. It replaces the program and reads it again. If there is an error, KurzFiler writes the initial program to the K2000 again.
 
-To go back to the original after you replaced it, undo your changes and replace the program again. You can do this until you open a different document.
+To get the initial program back, undo your changes and replace the program again. You can do this until you open a different file.
 
-You cannot replace a program that is built into the K2000. Save it to a new number.
+You cannot replace a ROM program of the K2000. Save it with a new number.
 
 | Keymap view | Dark mode |
 |---|---|
@@ -121,7 +133,7 @@ You cannot replace a program that is built into the K2000. Save it to a new numb
 
 ## Installation
 
-Apple did not notarize this application. Thus, macOS stops the application the first time that you open it. Do the procedure that follows to open it.
+Apple did not notarize this application. Thus, macOS stops the application the first time that you open it. Do this procedure to open it.
 
 1. Download `KurzFiler-mac-arm64.dmg` from the [Releases](../../releases) page.
 2. Double-click the DMG file. A window opens.
@@ -131,7 +143,7 @@ Apple did not notarize this application. Thus, macOS stops the application the f
 6. Open **System Settings > Privacy & Security**.
 7. Click **Open Anyway**.
 
-As an alternative to steps 5 to 7, type this command in Terminal:
+As an alternative to steps 5 thru 7, type this command in Terminal:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/KurzFiler.app
@@ -142,9 +154,9 @@ xattr -dr com.apple.quarantine /Applications/KurzFiler.app
 | Path | Contents |
 |---|---|
 | `app/krz-core.js` | The file-format library. It reads and writes K2x00 files, imports and exports audio, and does all the operations on objects. It has no dependencies. It operates in Node and in a web browser. |
-| `app/k2-program.js` | The settings of K2000 programs: names, ranges, displayed values, algorithms and functions. It also has the operations that change a program. It operates in Node and in a web browser. |
+| `app/k2-program.js` | The parameters of K2000 programs: names, ranges, the values on the screen, algorithms and functions. It also has the operations that change a program. It operates in Node and in a web browser. |
 | `app/k2-sysex.js` | The MIDI System Exclusive messages of the K2000, and the session that keeps a copy of the program in the instrument. The session also lists, reads and saves programs. It operates in Node and in a web browser. |
-| `app/live-panel.js` | The bar that connects the program editor to a K2000, and the windows that open programs from it and save them there. |
+| `app/live-panel.js` | The bar that connects the program editor to a K2000. It also has the windows that open and save the programs of the K2000. |
 | `app/program-editor.js` | The user interface of the program editor. |
 | `app/index.html`, `app.js`, `app.css` | The user interface. It also operates in a web browser. To use it in a web browser, open `app/index.html`. In a web browser, the application downloads files. It does not show save dialogs. |
 | `app/main.js`, `app/preload.js` | The Electron shell. It controls the window, the Mac menus, the file dialogs and the file associations. |
@@ -176,15 +188,16 @@ To start the application from the source code, install Electron. Then type `elec
 
 ### Tests
 
-The tests compare the results of this application with the results of the original program. The test harness `test/Ref.java` operates the original KurzFiler classes without a user interface. The script `difftest.js` compares their output with the output of this application. Where possible, it compares the files byte by byte.
+The tests compare the results of this application with the results of the original KurzFiler. The test harness `test/Ref.java` operates the original KurzFiler classes without a user interface. The script `difftest.js` compares their output with the output of this application. Where possible, it compares the files byte by byte.
 
-Five tests do not use the original program. `programtest.js` does tests of the program settings. `editortest.js` operates the program editor in a web browser. `livetest.js`, `livepaneltest.js` and `synthtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your own files with `editortest.js`, type a folder for screenshots and then the names of the files.
+Five tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `livetest.js`, `livepaneltest.js` and `synthtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
 
 ```sh
 node test/programtest.js
 node test/livetest.js
 node test/editortest.js    # Playwright for Node is necessary
 node test/livepaneltest.js # Playwright for Node is necessary
+node test/synthtest.js     # Playwright for Node is necessary
 ```
 
 To do the other tests, type these commands:
@@ -193,7 +206,7 @@ To do the other tests, type these commands:
 git clone https://github.com/SpotlightKid/kurzfiler test/.work/kurzfiler   # original source code and test files
 cp path/to/KurzFiler.jar test/.work/KurzFiler.jar                           # original 1.1d jar file
 python3 test/make_audio.py
-node test/difftest.js      # 63 checks against the original program (a JDK is necessary)
+node test/difftest.js      # 63 comparisons with the original KurzFiler (a JDK is necessary)
 node test/audiotest.js
 python3 test/uitest.py     # Playwright is necessary
 ```
@@ -216,17 +229,17 @@ To make a release, do these steps:
 
 The workflow builds the DMG file and publishes the release. It adds the SHA-256 checksum to the release text.
 
-To build the DMG file without a release, go to **Actions > Build and release > Run workflow**. The DMG file is then available as a workflow artifact.
+To build the DMG file without a release, go to **Actions > Build and release > Run workflow**. Then the DMG file is available as a workflow artifact.
 
 ### Differences from the original program
 
-This application is different from the original program in these ways. These differences are intentional.
+We made this application different from the original KurzFiler. These are the differences:
 
-- **KurzFiler does not change a program that has data that it does not know.** The original program read the remaining data incorrectly. Then it could damage the program when it changed the keymap numbers.
-- **When you open a file, KurzFiler keeps the object numbers of the instrument.** In Fill mode, the original program changed all the numbers to start at 200.
-- **KurzFiler keeps the real envelope offsets in samples with many root keys.** The original program changed these offsets. This caused damage to K2600 samples.
+- **KurzFiler does not change a program that contains unknown data.** The original KurzFiler read the remaining data incorrectly. Then it could cause damage to the program when it changed the keymap numbers.
+- **When you open a file, KurzFiler keeps the object numbers of the instrument.** In Fill mode, the original KurzFiler changed all the numbers. The first number was 200.
+- **KurzFiler keeps the correct envelope offsets in samples with many root keys.** The original KurzFiler changed these offsets. This caused damage to K2600 samples.
 - **KurzFiler keeps names from `.k26` files that are longer than 16 characters.** KurzFiler makes these names shorter only when you save a file for the K2000.
-- **Compact Keymap keeps the object numbers. It does not mix mono samples and stereo samples.** The original program used sample ID 1000 for each compaction.
+- **Compact Keymap keeps the object numbers. It does not mix mono samples and stereo samples.** The original KurzFiler used sample ID 1000 for each new sample.
 - **When you delete an object with its dependants, KurzFiler removes only the keymaps and samples that no other object uses.**
 - **Fill mode changes only the numbers of programs, keymaps and samples.** Setups and studios keep their numbers.
 
