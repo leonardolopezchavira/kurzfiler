@@ -115,7 +115,7 @@ You can open two files at the same time. Then you can copy objects from one file
 
 As an alternative to step 4, select the objects and click **Copy to Other File**.
 
-KurzFiler also copies the keymaps, the samples and the effect that a program uses. If the other file already has the same object, KurzFiler uses that object and does not make a second copy. The objects get their numbers from the **Fill mode**. In **Merge** mode, KurzFiler asks you a question before it replaces objects.
+KurzFiler also copies the keymaps, the samples and the effect that a program uses. If the other file has the same object, KurzFiler uses that object and does not make a second copy. The objects get their numbers from the **Fill mode**. In **Merge** mode, KurzFiler shows a question before it replaces objects.
 
 To copy one layer:
 
@@ -133,7 +133,7 @@ This function has these limits:
 - KurzFiler does not copy the KDFX studio of a K2500 or K2600 program.
 - You can copy layers only between K2000 programs.
 
-This function is new. We did not load a file with copied objects into a real K2000.
+This function is new. We did not load a file with copied objects into a K2000.
 
 ### Hear changes on a K2000
 
@@ -218,7 +218,7 @@ KurzFiler reads the keymaps, the effects and the data about the samples from the
 - **Read them from the K2000 through MIDI**: This is slow. One second of a mono sample at 44.1 kHz is approximately 52 seconds of MIDI data. OS 3.87 also does not send one low bit of each value. The difference is very small.
 - **Save without these samples**: The file does not contain the samples.
 
-The K2000 does not send samples that have copy protection. If the file cannot contain an object, KurzFiler tells you before it saves the file. On a real K2000 with OS 3.87, KurzFiler saved a program with a sample that it read through MIDI. The program operated correctly when we loaded the file again. We used only a simulated K2000 for the test of samples from a .KRZ file.
+The K2000 does not send samples that have copy protection. If the file cannot contain an object, KurzFiler tells you before it saves the file. On a K2000 with OS 3.87, KurzFiler saved a program with a sample that it read through MIDI. The program operated correctly when we loaded the file again. We used only a simulated K2000 for the test of samples from a .KRZ file.
 
 | Keymap view | Dark mode |
 |---|---|
