@@ -71,7 +71,7 @@ This function is new. We did a first test with a real K2000 (OS 3.87): the progr
 
 You must have a MIDI interface that is connected to MIDI In and MIDI Out of the K2000.
 
-1. Load the file into the K2000 one time. Keep the same object numbers. The K2000 must have the keymaps and samples of the program.
+1. Load the file into the K2000 one time. You can load it into any bank. The K2000 must have the keymaps and samples of the program. KurzFiler finds them by their names and does not change the numbers in your file.
 2. Set the K2000 to Program mode.
 3. Open the program in KurzFiler.
 4. Click **Hear on K2000** below the editor.

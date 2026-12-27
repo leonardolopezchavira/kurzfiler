@@ -14,7 +14,8 @@
     const store = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { } };
 
     let midi = null, out = null, input = null, session = null, starting = false;
-    let state = 'off', detail = '', last = null, missing = [], checked = null;
+    let state = 'off', detail = '', last = null, missing = [], checked = null, finding = false;
+    let places = new Map();         // "type.id" in the file -> the id in the K2000, if it is another one
     let sounding = null, held = false, noteTimer = null, repeatTimer = null;
     const log = [];
     const addLog = t => { log.push(new Date().toLocaleTimeString('en-GB') + '  ' + t); if (log.length > 400) log.shift(); };
@@ -70,7 +71,7 @@
         store: v => { cfg.saved = v; store(); }
       });
       input.onmidimessage = e => { if (e.data[0] === 0xf0) s.receive(e.data); };
-      last = null; checked = null; missing = [];
+      last = null; checked = null; missing = []; places = new Map(); state = 'searching'; detail = '';
       follow();
     }
     function stop() {
@@ -90,10 +91,7 @@
       if (!p) { if (held) { noteOff(); held = false; } last = null; render(); return; }
       if (p === last) return;
       last = p;
-      if (session) {
-        let data; try { data = X.programBytes(p); } catch (e) { stop(); state = 'stopped'; detail = e.message; render(); return; }
-        session.follow(p.name, data); check(p);
-      }
+      if (session) send(p);
       render();
     }
 
@@ -110,19 +108,51 @@
       if (b) add(X.TYPE.EFFECT, P.effectID(b), 'Effect', P.effectHash(b));
       return [...need.values()];
     }
-    async function check(p) {
-      const list = needs(p), key = JSON.stringify(list), s = session;
-      if (key === checked) return;
-      checked = key; const found = [];
-      try {
-        for (const [type, id, kind, name] of list) {
-          const i = await s.describe(type, id);
-          if (checked !== key || session !== s) return;
-          if (!i.size) found.push(`${kind} ${id}${name ? ' (' + name + ')' : ''} is not in the K2000.`);
-          else if (name !== null && i.name.trimEnd() !== name) found.push(`${kind} ${id} is "${i.name.trimEnd()}" in the K2000, but "${name}" in this file.`);
+    /**
+     * Finds the objects of the file in the K2000. A file can be loaded into another bank than its own, for example
+     * keymap 200 as 300, so an object of the file is also looked for by its name at the same place in the other banks.
+     */
+    async function find(list, s) {
+      const found = new Map(), problems = []; let bank = null;
+      for (const [type, id, kind, name] of list) {
+        const here = await s.describe(type, id), is = i => i.size > 0 && i.name.trimEnd() === name;
+        if (name === null) { if (!here.size) problems.push(`${kind} ${id} is not in the K2000.`); continue; }
+        if (is(here)) continue;
+        const banks = [2, 3, 4, 5, 6, 7, 8, 9, 1, 0]; if (bank !== null) banks.unshift(bank);
+        let at = null;
+        for (const b of banks) {
+          const other = b * 100 + id % 100; if (!other || other === id) continue;
+          const i = await s.describe(type, other);
+          if (is(i) && i.inRam) { at = other; bank = b; break; }
         }
-      } catch (e) { return; } // the session shows why it stopped
-      missing = found; render();
+        if (at !== null) found.set(type + '.' + id, at);
+        else problems.push(here.size ? `${kind} ${id} is "${here.name.trimEnd()}" in the K2000, but "${name}" in this file.` : `${kind} ${id} (${name}) is not in the K2000.`);
+      }
+      return { found, problems };
+    }
+    /** the program with the numbers that its keymaps and effect have in the K2000; the file is not changed */
+    function moved(p) {
+      if (!places.size) return p;
+      const [k1, , k2] = P.LAYER_FIELDS.keymap, fx = P.PROGRAM_FIELDS.effect[0];
+      const put = (l, fd, id, value) => { if (id !== undefined && value !== undefined) p = P.set(p, l, fd, value); };
+      for (let l = 0; l < p.numLayers(); l++) for (const fd of [k1, k2]) { const to = places.get(X.TYPE.KEYMAP + '.' + P.get(p, l, fd)); put(l, fd, to, to); }
+      const to = places.get(X.TYPE.EFFECT + '.' + P.effectID(P.get(p, P.PROGRAM, fx)));
+      if (to !== undefined) { let raw; for (let b = 1; b < 128; b++) if (P.effectID(b) === to) { raw = b; break; } put(P.PROGRAM, fx, to, raw); }
+      return p;
+    }
+    /** finds what the program needs, if that is not known yet, and then sends the program */
+    async function send(p) {
+      const s = session, list = needs(p), key = JSON.stringify(list);
+      if (key !== checked) {
+        checked = key; finding = true;
+        let r; try { r = await find(list, s); } catch (e) { if (session === s && checked === key) { finding = false; stop(); state = 'stopped'; detail = e.message; render(); } return; }
+        if (session !== s || checked !== key) return; // stopped, or a newer program needs other objects
+        finding = false; places = r.found; missing = r.problems;
+        if (!last) return;
+        p = last; render();
+      } else if (finding) return; // the newest program is sent when the objects are found
+      let data; try { data = X.programBytes(moved(p)); } catch (e) { stop(); state = 'stopped'; detail = e.message; render(); return; }
+      s.follow(p.name, data);
     }
 
     // ---------------------------------------------------------------- notes
@@ -160,11 +190,16 @@
     }
 
     // ---------------------------------------------------------------- the bar
+    function otherBank() {
+      if (!places.size) return '';
+      const banks = new Set([...places.values()].map(id => Math.floor(id / 100)));
+      return banks.size === 1 ? `. It uses the objects that are loaded in bank ${[...banks][0] * 100}.` : '. It uses objects that are loaded in other banks.';
+    }
     function statusText() {
       const n = session && session.slot;
       switch (state) {
-        case 'searching': return 'Looking for a free program number in the K2000…';
-        case 'sending': case 'ready': return n ? `Program ${n} in the K2000, channel ${cfg.channel}` : 'Connecting…';
+        case 'searching': return 'Looking for a free program number and the keymaps in the K2000…';
+        case 'sending': case 'ready': return n ? `Program ${n} in the K2000, channel ${cfg.channel}` + otherBank() : 'Connecting…';
         case 'blocked': return 'The K2000 has this program open in its own editor. Push EXIT there until you see Program mode.';
         case 'stopped': return detail;
       }
@@ -187,8 +222,8 @@
     }
     async function explain() {
       const r = await host.dialog('Objects That Do Not Match', `<p>The program plays objects that are different or missing in the K2000, so it can sound wrong or be silent there:</p><ul>${missing.map(x => '<li>' + esc(x) + '</li>').join('')}</ul>
-        <p class="hint">Load this file into the K2000 one time, and keep the same object numbers. Then check again.</p>`, [{ label: 'Close', cancel: true }, { label: 'Check Again', primary: true }]);
-      if (r && session && last) { checked = null; check(last); }
+        <p class="hint">Load this file into the K2000 one time, into any bank. Then check again.</p>`, [{ label: 'Close', cancel: true }, { label: 'Check Again', primary: true }]);
+      if (r && session && last) { checked = null; send(last); }
     }
     el.addEventListener('click', e => { if (e.target.id === 'lv-hold') hold(); else if (e.target.id === 'lv-why') explain(); });
     el.addEventListener('change', e => {

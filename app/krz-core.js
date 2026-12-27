@@ -1122,7 +1122,7 @@
   }
 
   return {
-    T_PROGRAM, T_KEYMAP, T_SAMPLE, T_SETUP, T_STUDIO, TYPE_NAMES, LEVEL_NAMES, FORMATS, FILL,
+    T_PROGRAM, T_KEYMAP, T_SAMPLE, T_SETUP, T_STUDIO, T_EFFECT, TYPE_NAMES, LEVEL_NAMES, FORMATS, FILL,
     hashType, hashID, makeHash, typeName, noteName, parseNote, cleanName,
     KObject, KDefault, KProgram, KKeymap, KSample, SoundHeader,
     parseKRZ, writeKRZ, importObjects, remapIDs,

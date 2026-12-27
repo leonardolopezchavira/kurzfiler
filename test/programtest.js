@@ -95,6 +95,7 @@ ok('layers survive save and open', same(kms(reread(lay).objects.get(lay.hash)), 
 ok('changing a layer leaves the original untouched', P.get(fresh, 0, field(L.keymap, 'keymap')) === 1);
 ok('renumbered keymaps are followed', same(kms(lay.withLinks(new Map([[K.makeHash(200, 37), K.makeHash(345, 37)]]))), [345, 1, 151]));
 
+ok('effect numbers are the ones that the K2000 shows', same([1, 37, 38, 47, 48, 58, 118].map(P.effectID), [1, 37, 100, 109, 200, 300, 900]), [48, 118].map(P.effectID));
 // ---- segments that are missing or global
 const lfo = P.modulators(false).find(m => m.name === 'LFO2');
 const bare = P.edit(fresh, m => { m.layers[0] = m.layers[0].filter(s => ![16, 17, 20, 21].includes(s.tag)); });
