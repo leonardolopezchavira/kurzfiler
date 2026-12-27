@@ -1,6 +1,6 @@
 # KurzFiler for macOS
 
-KurzFiler for macOS is a file manager for the **Kurzweil K2000, K2500 and K2600** instruments. It is a new version of the original KurzFiler. It is a native application for Mac computers with Apple Silicon. It does not use Java. It also has an editor for K2000 programs.
+KurzFiler for macOS is a file manager for the **Kurzweil K2000, K2500 and K2600** instruments. It is a new version of the original KurzFiler. It is a native application for Mac computers with Apple Silicon. It does not use Java. It also has editors for K2000 programs, keymaps and samples, and a library that finds the programs in your files.
 
 KurzFiler for macOS can do these tasks:
 
@@ -39,12 +39,15 @@ KurzFiler for macOS has all the functions of the original KurzFiler (versions 1.
   - **Append**.
   - **Merge**.
 
-These functions are new in this version:
+KurzFiler for macOS also has these functions:
 
 - A waveform view. Push the Space bar to play the selected sample.
 - A keyboard in the keymap view. Click a key to play it.
 - An inspector. It shows the links between programs, keymaps and samples.
 - A search filter, columns that you can sort, and a light mode and a dark mode.
+- Editors for programs, keymaps and samples.
+- A library with the programs of all your files.
+- A connection to a K2000 through MIDI.
 - Mac menus, file associations, **Open Recent**, and drag and drop.
 
 ### Program editor
@@ -443,6 +446,7 @@ To build the DMG file without a release, go to **Actions > Build and release > R
 
 We made this application different from the original KurzFiler. These are the differences:
 
+- **KurzFiler reads all the objects in a file.** Some files have many objects in one block. The original KurzFiler and KurzFiler for macOS 2.6.0 or earlier read only the first object of each block. If you saved such a file with one of these versions, the file lost the other objects. Get the initial file from your backup.
 - **KurzFiler does not change a program that contains unknown data.** The original KurzFiler read the remaining data incorrectly. Then it could cause damage to the program when it changed the keymap numbers.
 - **When you open a file, KurzFiler keeps the object numbers of the instrument.** In Fill mode, the original KurzFiler changed all the numbers. The first number was 200.
 - **KurzFiler keeps the correct envelope offsets in samples with many root keys.** The original KurzFiler changed these offsets. This caused damage to K2600 samples.
