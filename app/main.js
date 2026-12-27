@@ -84,7 +84,7 @@ function buildMenu() {
         { label: 'Sample', enabled: false },
         cmd('Set Root Key…', 'setRoot', 'CmdOrCtrl+R'), cmd('Guess Root from Name', 'guessRoot'), cmd('AltStart to SampleEnd', 'altStart'), cmd('Play Sample', 'play'),
         { type: 'separator' }, { label: 'Keymap', enabled: false },
-        cmd('Compact Keymap', 'compact'), cmd('New Velocity Split Keymap…', 'velosplit'),
+        cmd('Edit Keymap', 'editKeymap', 'CmdOrCtrl+K'), cmd('New Keymap', 'newKeymap'), cmd('Duplicate Keymap', 'duplicateKeymap'), cmd('Compact Keymap', 'compact'), cmd('New Velocity Split Keymap…', 'velosplit'),
         { type: 'separator' }, { label: 'Program', enabled: false },
         cmd('Edit Program', 'editProgram', 'CmdOrCtrl+P'), cmd('New Program', 'newProgram', 'Shift+CmdOrCtrl+N'), cmd('Duplicate Program', 'duplicateProgram'),
         cmd('Hear on K2000', 'live', 'CmdOrCtrl+L'), cmd('MIDI Settings…', 'midiSettings'),

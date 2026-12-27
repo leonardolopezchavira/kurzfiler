@@ -1,15 +1,16 @@
-/* KurzFiler for macOS — the bar that connects the program editor to a K2000 through MIDI. GPL v3 or later. */
+/* KurzFiler for macOS — the bar that connects the program editor and the keymap editor to a K2000 through MIDI. GPL v3 or later. */
 (function () {
   'use strict';
-  const K = window.KRZ, P = window.K2P, X = window.K2X, O = window.K2O;
+  const K = window.KRZ, P = window.K2P, M = window.K2M, X = window.K2X, O = window.K2O;
   const $ = (s, el) => (el || document).querySelector(s);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const KEY = 'kf-midi';
   const LIKELY = /um-?one/i;      // chosen without a question if it is there
 
-  /** host: { program(): the program in the editor or null, objects(): Map, dialog, toast, openPrograms(list), openFile(), saveFile(program, related), savedToSynth(), opened(), sync() } */
+  /** host: { program(): the program in the editor (or the one that plays the keymap in the keymap editor) or null, keymap(): the keymap in the keymap editor or null,
+   *   note(): { lo, hi, velocity } of its selected keys or null, changed(hash): true if the user made or changed this object, objects(): Map, dialog, toast, openPrograms(list), openFile(), saveFile(program, related), savedToSynth(), opened(), sync() } */
   window.createLivePanel = function (el, host) {
-    const cfg = { out: null, in: null, channel: 1, dev: 0, reselect: true, note: 'C4', repeat: false, accepted: false, saved: null };
+    const cfg = { out: null, in: null, channel: 1, dev: 0, reselect: true, note: 'C4', repeat: false, accepted: false, saved: null, savedKeymap: null };
     try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { }
     const store = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { } };
 
@@ -19,6 +20,8 @@
     const sentTo = new Map();       // "type.id" in the file -> { id, name } of the object that KurzFiler made of it in the K2000
     const heard = new Map();        // "type.id" in the file and id in the K2000 -> false if the sound is not there any more
     const declined = new Set();     // the same keys, of objects that the user did not want to send
+    let edited = null, lastKeymap;  // hash of the keymap of the keymap editor, which has a copy of its own in the K2000
+    let placed = new Map();         // sample of the file -> its number in the K2000, for the time of one connection
     let sounding = null, held = false, noteTimer = null, repeatTimer = null;
     let busy = '';                  // what is going on with the K2000 besides the live connection
     let origins = new Map();        // hash of a program in this document -> what the K2000 has: { id, name, inRam, data }
@@ -69,7 +72,7 @@
         status: (st, d) => { state = st; detail = d || ''; if (st === 'stopped' && session === s) { session = null; release(); } render(); },
         sent: () => { if (cfg.repeat) { clearTimeout(repeatTimer); repeatTimer = setTimeout(playAgain, 250); } }
       });
-      last = null; checked = null; missing = []; lacks = []; declined.clear(); heard.clear(); places = new Map(); state = 'searching'; detail = '';
+      last = null; lastKeymap = null; edited = null; placed = new Map(); checked = null; missing = []; lacks = []; declined.clear(); heard.clear(); places = new Map(); state = 'searching'; detail = '';
       follow();
     }
     /** opens the ports; false if the user did not choose them */
@@ -85,8 +88,8 @@
       // a program that is open here as an original must not be used as the copy
       const mine = cfg.saved && [...origins.values()].some(o => o.id === cfg.saved.id);
       const s = new X.Session(Object.assign({
-        send: b => out.send(b), dev: cfg.dev, channel: cfg.channel - 1, reselect: cfg.reselect, saved: mine ? null : cfg.saved, log: addLog,
-        status() { }, store: v => { cfg.saved = v; store(); }
+        send: b => out.send(b), dev: cfg.dev, channel: cfg.channel - 1, reselect: cfg.reselect, saved: mine ? null : cfg.saved, savedKeymap: cfg.savedKeymap, log: addLog,
+        status() { }, store: v => { cfg.saved = v; store(); }, storeKeymap: v => { cfg.savedKeymap = v; store(); }
       }, more));
       input.onmidimessage = e => { if (e.data[0] === 0xf0) s.receive(e.data); };
       return s;
@@ -215,7 +218,7 @@
           busy = `Saving program ${id} in the K2000. Do not switch it off…`; render();
           await s.saveProgram(id, p.name, data, to.to === 'replace' ? origin : null);
           if (cfg.saved && cfg.saved.id === id) { cfg.saved = null; store(); } // this number belongs to the user now
-          known.set(p.hash, { id, name: X.asciiName(p.name) || 'KurzFiler', inRam: true, data });
+          known.set(p.hash, { id, name: X.asciiName(p.name) || 'KurzFiler', inRam: true, data, from: p, keymaps: keymapsOf(p) });
           if (s !== session) for (const m of X.selectProgram(cfg.channel - 1, id)) out.send(m);
           host.toast('Saved as program ' + id + ' in the K2000');
           host.savedToSynth();
@@ -277,6 +280,9 @@
       };
       for (const [type, id, kind] of need.values()) {
         if (!wanted()) return null;
+        const own = type === X.TYPE.KEYMAP && mine.get(K.makeHash(id, K.T_KEYMAP));
+        // a keymap of this document goes into the file as it is here. Its samples can still be in the K2000 only.
+        if (own instanceof K.KKeymap) { for (const h of own.dependants()) if (!mine.has(h) && !samples.has(h)) samples.set(h, own); continue; }
         const hash = type === X.TYPE.EFFECT ? P.effectHash(effectByte(id)) : K.makeHash(id, K.T_KEYMAP), o = await read(type, id, kind, hash, ''); if (!o) continue;
         if (type === X.TYPE.EFFECT) { objects.push(O.effect(hash, o.name, o.data)); continue; }
         const k = O.keymap(hash, o.name, o.data); objects.push(k);
@@ -330,15 +336,29 @@
     }
 
     /** true if the K2000 has this version of the program */
-    function isInSynth(p) { const o = origins.get(p.hash); return !!o && o.name === p.name && !P.whyNotEditable(p) && X.same(o.data, X.programBytes(p)); }
+    function isInSynth(p) {
+      const o = origins.get(p.hash); if (!o || o.name !== p.name || P.whyNotEditable(p)) return false;
+      // a saved program can have other numbers for its keymaps there, so it is compared with the version that was saved
+      return X.same(o.from ? X.programBytes(o.from) : o.data, X.programBytes(p)) && keymapsOf(p).every(k => o.keymaps ? o.keymaps.includes(k) : !host.changed(k.hash));
+    }
+    const keymapsOf = p => p.dependants().map(h => host.objects().get(h)).filter(k => k instanceof K.KKeymap);
+    /** reads a keymap for this document: { keymap, inRam }, or null */
+    async function readKeymap(id) {
+      try {
+        return await withSession(`Reading keymap ${id} from the K2000…`, async s => {
+          const o = await s.loadObject(X.TYPE.KEYMAP, id, true); if (!o) throw new Error('Keymap ' + id + ' is not in the K2000.');
+          return { keymap: O.keymap(K.makeHash(id, K.T_KEYMAP), o.name, o.data), inRam: o.inRam };
+        }) || null;
+      } catch (e) { addLog(message(e)); await host.dialog('Could not read from the K2000', `<p>${esc(message(e))}</p>`, [{ label: 'OK', primary: true }]); return null; }
+    }
     /** another document was opened, or its objects got other numbers */
-    function forget() { origins = new Map(); names = new Map(); sentTo.clear(); declined.clear(); heard.clear(); }
+    function forget() { origins = new Map(); names = new Map(); sentTo.clear(); declined.clear(); heard.clear(); edited = null; placed = new Map(); }
 
     function stop() {
       if (!session) return;
       const slot = session.slot, kept = session.have;
       session.stop(); session = null; release();
-      state = 'off'; detail = kept ? 'The copy is still in the K2000 as program ' + slot + '.' : ''; missing = []; lacks = [];
+      state = 'off'; detail = kept ? 'The copy is still in the K2000 as program ' + slot + '.' : ''; missing = []; lacks = []; edited = null;
       addLog('Stopped');
       render();
     }
@@ -346,11 +366,12 @@
 
     /** called after each change of the document: sends the program of the editor if it is a new one */
     function follow() {
-      const p = host.program();
+      const p = host.program(), open = host.keymap(); if (open) edited = open.hash;
+      const k = edited === null ? null : host.objects().get(edited) || null;
       el.hidden = !p;
       if (!p) { if (held) { noteOff(); held = false; } last = null; render(); return; }
-      if (p === last) return;
-      last = p;
+      if (p === last && k === lastKeymap) { if (!busy) render(); return; }
+      last = p; lastKeymap = k;
       if (session) send(p);
       render();
     }
@@ -377,9 +398,10 @@
     async function find(list, s) {
       const found = new Map(), problems = [], lacks = [], lists = new Map(); let bank = null;
       for (const [type, id, kind, name] of list) {
-        const o = name === null ? null : host.objects().get(hashOf(type, id)), here = await s.describe(type, id); let silent = false;
+        const o = name === null ? null : host.objects().get(hashOf(type, id)), here = await s.describe(type, id); let silent = false, older = false;
         const is = async i => {
           if (!i.size || i.name.trimEnd() !== name) return false;
+          if (i.inRam && o instanceof K.KKeymap && host.changed(o.hash) && !await sameVersion(o, i.id, s)) { older = true; return false; }
           if (!i.inRam || !(o instanceof K.KKeymap) || await keymapSounds(o, i.id, s)) return true;
           silent = true; return false;
         };
@@ -397,9 +419,18 @@
         if (at === null && o) for (const i of await everywhere(type, s, lists)) if (i.inRam && Math.abs(i.size - o.body().length) <= 1 && await is(i)) { at = i.id; break; }
         if (at !== null) { found.set(type + '.' + id, at); continue; }
         if (o && (type === X.TYPE.EFFECT || o instanceof K.KKeymap)) lacks.push(o);
-        problems.push(silent ? `${kind} ${id} (${name}) is in the K2000, but the sound of its samples is not. The K2000 loses it when you switch it off.` : here.size ? `${kind} ${id} is "${here.name.trimEnd()}" in the K2000, but "${name}" in this file.` : `${kind} ${id} (${name}) is not in the K2000.`);
+        problems.push(older && !silent ? `${kind} ${id} (${name}) in the K2000 is not the version of this file.` : silent ? `${kind} ${id} (${name}) is in the K2000, but the sound of its samples is not. The K2000 loses it when you switch it off.` : here.size ? `${kind} ${id} is "${here.name.trimEnd()}" in the K2000, but "${name}" in this file.` : `${kind} ${id} (${name}) is not in the K2000.`);
       }
       return { found, problems, lacks };
+    }
+    /** true if the K2000 has this version of a keymap, with samples of the same names */
+    async function sameVersion(k, id, s) {
+      const there = await s.loadObject(X.TYPE.KEYMAP, id), pairs = there && there.data && O.sameWithSamples(k, there.data); if (!pairs) return false;
+      for (const [from, to] of pairs) {
+        const o = host.objects().get(K.makeHash(from & 1023, K.T_SAMPLE));
+        if (!o) { if (from !== to) return false; } else if ((await s.describe(X.TYPE.SAMPLE, to)).name.trimEnd() !== nameIn(o)) return false;
+      }
+      return true;
     }
     /**
      * The K2000 keeps the headers of its samples when it is switched off, but not their sound. This reads the start of a
@@ -453,7 +484,9 @@
       for (const k of keymaps) for (const h of k.dependants()) if (!users.has(h)) users.set(h, k);
       for (const [hash, k] of [...users].sort((a, b) => a[0] - b[0])) {
         if (!wanted()) return null;
-        const id = K.hashID(hash), o = host.objects().get(hash), type = X.TYPE.SAMPLE, here = await s.describe(type, id);
+        const id = K.hashID(hash), o = host.objects().get(hash), type = X.TYPE.SAMPLE;
+        if (o && s === session && placed.has(o)) { there.set(id, placed.get(o)); continue; }
+        const here = await s.describe(type, id);
         show(`Looking for sample ${id}…`);
         if (!o) { if (!here.size) problems.push(`Sample ${id} is not in this file and not in the K2000. Keymap ${k.id} (${k.name}) uses it.`); continue; }
         /** the same name is not enough here: the headers must be the same too */
@@ -462,21 +495,21 @@
         if (await is(here)) at = id;
         else if (made && await is(await s.describe(type, made.id))) at = made.id;
         else for (const i of await everywhere(type, s, lists)) if (await is(i)) { at = i.id; break; }
-        if (at !== null) there.set(id, at);
+        if (at !== null) { there.set(id, at); placed.set(o, at); }
         else if (O.hasSound(o) && O.framesOf(o) <= X.MAX_DUMP) samples.push(o);
         else problems.push(O.hasSound(o) ? `Sample ${id} (${o.name}) is too large for MIDI.` : `This file does not have the sound of sample ${id} (${o.name}).`);
       }
       return wanted() ? { samples, there, problems } : null;
     }
-    /** offers to send these keymaps and effects, with their samples: true if they were sent, false to go on without them, null after Cancel */
-    async function sendLacks(objects, s) {
+    /** offers to send these keymaps and effects, with their samples, and the samples of the keymap that is edited: true if they were sent, false to go on without them, null after Cancel */
+    async function sendLacks(objects, s, open) {
       const effects = objects.filter(o => typeOf(o) === X.TYPE.EFFECT), keymaps = objects.filter(o => typeOf(o) === X.TYPE.KEYMAP), stopped = [];
-      const skip = () => { for (const o of objects) declined.add(typeOf(o) + '.' + o.id); return false; };
-      const need = await progress('Reading from the K2000', (show, wanted) => samplesFor(keymaps, s, show, wanted)); if (!need) return null;
+      const need = await progress('Reading from the K2000', (show, wanted) => samplesFor(open ? [...keymaps, open] : keymaps, s, show, wanted)); if (!need) return null;
+      const skip = () => { for (const o of [...objects, ...need.samples]) declined.add(typeOf(o) + '.' + o.id); return false; };
       const { samples, there, problems } = need, all = samples.reduce((n, o) => n + O.framesOf(o), 0), seconds = X.dumpSeconds(all), free = await s.memory();
       const bytes = [...effects, ...keymaps, ...samples].reduce((n, o) => n + o.body().length + 64, 0), full = !free ? '' : all > free.words ? `The samples need ${bytesText(2 * all)}, but the K2000 has only ${bytesText(2 * free.words)} of free sample memory.` : bytes + 8192 > free.objects ? 'The K2000 has not enough free program memory for these objects.' : '';
       const line = o => `${kindOf(o)} ${o.id} ${o.name}` + (o instanceof K.KSample && O.framesOf(o) ? ' · ' + bytesText(2 * O.framesOf(o)) : '');
-      const go = await host.dialog('Send Objects to the K2000', `<p>The program uses these objects, but the K2000 does not have them, or lost their sound:</p>${list([...keymaps, ...samples, ...effects].map(line))}
+      const go = await host.dialog('Send Objects to the K2000', `<p>The program uses these objects, but the K2000 does not have them, has another version, or lost their sound:</p>${list([...keymaps, ...samples, ...effects].map(line))}
         ${problems.length ? `<p class="ks-error">KurzFiler cannot send these samples, so parts of the program can be silent:</p>${list(problems)}` : ''}
         ${full ? `<p class="ks-error">${esc(full)} Delete objects there that you do not need, and then try again.</p>` : `<p>KurzFiler sends them to free numbers and does not change other objects.${all ? ` This takes ${minutes(seconds)}${seconds < 45 ? '' : ', because MIDI is slow'}.` : ''}</p>`}
         ${all ? '<p class="hint">The K2000 loses its samples when you switch it off. For large samples, it is quicker to load the file from the disk of the K2000.</p>' : ''}`,
@@ -498,7 +531,7 @@
             if (!wanted()) return false;
             show(line(o)); const id = await number(o), start = done, first = o.headers.find(h => h.needsLoad);
             if (!await s.sendSample(id, nameIn(o), O.soundOf(o), first ? first.samplePeriod : 0, at => O.sampleBody(o, at), n => { done = start + n; show(`Sample ${id} ${o.name}: ${minutes(X.dumpSeconds(all - done))} left. Do not switch off the K2000.`, done / all); return wanted(); })) { stopped.push(id); return false; }
-            sent(o, id); there.set(o.id, id);
+            sent(o, id); there.set(o.id, id); placed.set(o, id);
           }
           // a keymap comes after its samples, so that the K2000 never has one without them
           for (const o of keymaps) { if (!wanted()) return false; show(line(o)); const id = await number(o), k = O.moveKeymap(o, there); await s.sendObject(X.TYPE.KEYMAP, id, nameIn(o), k.body(), back => O.sameKeymap(k, back)); sent(o, id); }
@@ -526,28 +559,45 @@
       if (to !== undefined) put(P.PROGRAM, fx, to, effectByte(to));
       return p;
     }
+    let samplePlaces = null;        // sample id in the file -> id in the K2000, for the keymap that is edited
+    const uses = (p, k) => needs(p).some(n => n[0] === X.TYPE.KEYMAP && n[1] === k.id);
+    const numbers = new WeakMap(); let lastNumber = 0;
+    /** a number for each version of an object */
+    const number = o => { if (!numbers.has(o)) numbers.set(o, ++lastNumber); return numbers.get(o); };
     /** finds what the program needs, if that is not known yet, and then sends the program */
     async function send(p) {
-      const s = session, list = needs(p), key = JSON.stringify(list);
+      const s = session, open = lastKeymap && uses(p, lastKeymap) && !M.whyNotEditable(lastKeymap) ? lastKeymap : null;
+      const list = needs(p).filter(n => !(open && n[0] === X.TYPE.KEYMAP && n[1] === open.id));
+      // the search is done again if the program needs other objects, or if the user changed one of them
+      const key = JSON.stringify([list, keymapsOf(p).filter(k => k !== open && host.changed(k.hash)).map(number), open && [open.hash, ...open.dependants()]]);
       if (key !== checked) {
         checked = key; finding = true;
-        let r; try { r = await find(list, s); } catch (e) { if (session === s && checked === key) { finding = false; stop(); state = 'stopped'; detail = e.message; render(); } return; }
+        /** what the program needs, and the samples and the number of the keymap that is edited */
+        const look = async () => {
+          const r = await find(list, s); r.own = null; if (!open) return r;
+          r.own = await samplesFor([open], s, () => { }, () => true);
+          r.problems.push(...r.own.problems, ...r.own.samples.map(o => `Sample ${o.id} (${o.name}) is not in the K2000.`));
+          r.found.set(X.TYPE.KEYMAP + '.' + open.id, await s.findKeymapSlot());
+          return r;
+        };
+        let r; try { r = await look(); } catch (e) { if (session === s && checked === key) { finding = false; stop(); state = 'stopped'; detail = e.message; render(); } return; }
         if (session !== s || checked !== key) return; // stopped, or a newer program needs other objects
         const isNew = o => !declined.has(typeOf(o) + '.' + o.id);
-        if (r.lacks.some(isNew) && !busy) {
+        const toSend = [...r.lacks, ...(r.own ? r.own.samples : [])];
+        if (toSend.some(isNew) && !busy) {
           let sent = false; busy = 'Sending objects to the K2000…'; render(); host.sync();
-          try { sent = await sendLacks(r.lacks, s); if (sent && session === s) r = await find(list, s); }
+          try { sent = await sendLacks(r.lacks, s, open); if (sent && session === s) r = await look(); }
           catch (e) { if (session === s) { stop(); state = 'stopped'; detail = message(e); } }
           finally { busy = ''; if (session === s && sent === null) stop(); render(); host.sync(); }
           if (session !== s) { finding = false; return; }
           if (checked !== key) return;
         }
-        finding = false; places = r.found; missing = r.problems; lacks = r.lacks;
+        finding = false; places = r.found; missing = r.problems; lacks = [...r.lacks, ...(r.own ? r.own.samples : [])]; samplePlaces = r.own ? r.own.there : null;
         if (!last) return;
         p = last; render();
       } else if (finding) return; // the newest program is sent when the objects are found
-      let data; try { data = X.programBytes(moved(p, places)); } catch (e) { stop(); state = 'stopped'; detail = e.message; render(); return; }
-      s.follow(p.name, data);
+      let data, keymap = null; try { data = X.programBytes(moved(p, places)); if (samplePlaces && lastKeymap) keymap = O.moveKeymap(lastKeymap, samplePlaces).body(); } catch (e) { stop(); state = 'stopped'; detail = e.message; render(); return; }
+      s.follow(p.name, data, keymap);
     }
 
     // ---------------------------------------------------------------- notes
@@ -556,12 +606,15 @@
       clearTimeout(noteTimer); clearTimeout(repeatTimer);
       if (sounding) { try { sounding.port.send([0x80 | sounding.channel, sounding.note, 64]); } catch (e) { } sounding = null; }
     }
-    function noteOn() {
+    function noteOn(note, velocity) {
       noteOff();
-      sounding = { port: out, channel: cfg.channel - 1, note: noteNumber() };
-      out.send([0x90 | sounding.channel, sounding.note, 100]);
+      sounding = { port: out, channel: cfg.channel - 1, note: note ?? noteNumber() };
+      out.send([0x90 | sounding.channel, sounding.note, velocity || 100]);
     }
-    function playAgain() { if (!session) return; noteOn(); if (!held) noteTimer = setTimeout(noteOff, 800); }
+    /** plays a short note; false if there is no connection */
+    function play(note, velocity) { if (!session) return false; held = false; noteOn(note, velocity); noteTimer = setTimeout(noteOff, 800); render(); return true; }
+    /** In the keymap editor, the note must be one of the selected keys. Otherwise the change would not be heard. */
+    function playAgain() { if (!session) return; const k = host.note(), n = noteNumber(); if (k && !held) noteOn(n >= k.lo && n <= k.hi ? n : Math.floor((k.lo + k.hi) / 2), k.velocity); else noteOn(); if (!held) noteTimer = setTimeout(noteOff, 800); }
     function hold() { if (!session) return; held = !held; if (held) noteOn(); else noteOff(); render(); }
 
     // ---------------------------------------------------------------- settings
@@ -586,8 +639,10 @@
 
     // ---------------------------------------------------------------- the bar
     function otherBank() {
-      if (!places.size) return '';
-      const banks = new Set([...places.values()].map(id => Math.floor(id / 100)));
+      const slot = samplePlaces && session.keymapSlot, others = [...places.values()].filter(id => id !== slot);
+      if (slot) return `, with a copy of the keymap (${slot})` + (others.length ? '. It uses objects that have other numbers there.' : '');
+      if (!others.length) return '';
+      const banks = new Set(others.map(id => Math.floor(id / 100)));
       return banks.size === 1 ? `. It uses the objects that are loaded in bank ${[...banks][0] * 100}.` : '. It uses objects that are loaded in other banks.';
     }
     function statusText() {
@@ -599,7 +654,7 @@
         case 'blocked': return 'The K2000 has this program open in its own editor. Push EXIT there until you see Program mode.';
         case 'stopped': return detail;
       }
-      return detail || 'Play the program on your K2000 while you edit it.';
+      return detail || (host.keymap() ? 'Play the keymap on your K2000 while you edit it.' : 'Play the program on your K2000 while you edit it.');
     }
     el.innerHTML = `<i class="lv-dot"></i><span id="lv-text" role="status"></span><button class="btn small" type="button" data-cmd="live" id="lv-main"></button><span id="lv-missing"></span><span class="tb-flex"></span>
       <button class="btn small" type="button" id="lv-hold"></button><input type="text" class="pe-val" id="lv-note" aria-label="Note" spellcheck="false" autocomplete="off">
@@ -640,6 +695,6 @@
     });
     window.addEventListener('pagehide', () => { if (session) stop(); });
 
-    return { follow, toggle, settings, isOn, render, openFromSynth, saveToSynth, gather, isInSynth, fromSynth: () => origins.size > 0, forget, busy: () => !!busy, nameOf: (type, id) => names.get(type + '.' + id), log: () => log.slice() };
+    return { follow, toggle, settings, isOn, render, openFromSynth, saveToSynth, readKeymap, play, gather, isInSynth, fromSynth: () => origins.size > 0, forget, busy: () => !!busy, nameOf: (type, id) => names.get(type + '.' + id), log: () => log.slice() };
   };
 })();

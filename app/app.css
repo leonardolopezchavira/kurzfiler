@@ -47,16 +47,16 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 body.native .toolbar { padding-left: 88px; }
 .toolbar button, .toolbar input, .savebox { -webkit-app-region: no-drag; }
 .toolbar .btn { flex: none; white-space: nowrap; }
-.tb-list, .tb-edit { display: flex; align-items: center; gap: 8px; flex: none; }
+.tb-list, .tb-edit, .tb-keymap { display: flex; align-items: center; gap: 8px; flex: none; }
 .tb-gap { width: 8px; }
 .tb-flex { flex: 1; }
 .tb-note { color: var(--muted); white-space: nowrap; }
 .tb-file { margin: 0; font-size: 20px; line-height: 26px; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-body:not(.editing) .tb-edit, body.editing .tb-list, body.editing .tb-file { display: none; }
-.tb-edit .tb-note { margin-left: 8px; }
-.toolbar #pe-name { width: 230px; height: 34px; font-size: 20px; font-weight: 500; background: transparent; border-color: transparent; padding: 0 6px; }
-.toolbar #pe-name:hover { border-color: var(--line); }
-.toolbar #pe-name:focus { background: var(--pane); border-color: var(--accent-line); }
+body:not(.editing) .tb-edit, body.keymapping .tb-edit, body:not(.keymapping) .tb-keymap, body.keymapping #editor, body.editing .tb-list, body.editing .tb-file { display: none; }
+.tb-edit .tb-note, .tb-keymap .tb-note { margin-left: 8px; }
+.toolbar #pe-name, .toolbar #ke-name { width: 230px; height: 34px; font-size: 20px; font-weight: 500; background: transparent; border-color: transparent; padding: 0 6px; }
+.toolbar #pe-name:hover, .toolbar #ke-name:hover { border-color: var(--line); }
+.toolbar #pe-name:focus, .toolbar #ke-name:focus { background: var(--pane); border-color: var(--accent-line); }
 .btn.icon { width: 36px; padding: 0; display: grid; place-items: center; }
 .btn.icon svg { width: 18px; height: 18px; }
 .savebox { position: relative; display: flex; flex: none; margin-left: 8px; z-index: 25; }
@@ -352,6 +352,28 @@ body.editing .sidebar, body.editing .listpane, body.editing .inspector { display
 .pe-algs i { flex: 1; font-style: normal; font-size: 12px; text-align: center; border: 1px solid var(--edge); border-radius: 2px; color: var(--muted); }
 .pe-algs i.p { border-style: dashed; }
 @media (max-width: 1080px) { .pe-tabs button { padding: 0 9px; } .pe-body { grid-template-columns: 200px 1fr; } .pe-pickenv svg { display: none; } }
+
+/* keymap editor */
+.ke-map { display: block; width: 100%; margin: 6px 0 16px; touch-action: none; user-select: none; -webkit-user-select: none; outline-offset: 4px; }
+.ke-map rect { stroke: none; }
+.ke-map .zone rect { fill: var(--accent-line); opacity: .2; }
+.ke-map .zone.odd rect { opacity: .32; }
+.ke-map .zone.quiet rect { fill: var(--edge); opacity: .16; }
+.ke-map .zone:hover rect { opacity: .45; }
+.ke-map text { fill: var(--text); stroke: none; font-size: 12px; pointer-events: none; }
+.ke-map .sub, .ke-map > text, .ke-map .quiet text { fill: var(--muted); }
+.ke-map .here .sub { fill: var(--text); opacity: .8; }
+.ke-map .chosen { fill: var(--accent-line); fill-opacity: .16; stroke: var(--accent-line); stroke-width: 1.5; pointer-events: none; }
+.ke-map .edge { fill: transparent; cursor: ew-resize; }
+.ke-map .edge:hover { fill: var(--accent-line); opacity: .6; }
+.ke-map .white { fill: #dfe5dd; stroke: #8d988e; stroke-width: .5; }
+.ke-map .black { fill: #27302b; stroke: #8d988e; stroke-width: .5; }
+.ke-map .white.on { fill: #b6f0a9; } .ke-map .black.on { fill: #4f7a4a; }
+.ke-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.ke-users { margin: 0 12px; font-size: 12px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pe-rail .hint { margin: 2px 12px 6px; } #ke-users .btn { margin: 0 12px; }
+#keymapeditor [hidden] { display: none; }
+#keymapeditor .pe-page > .pe-grid:first-child { margin-top: 0; }
 
 /* connection to a K2000 */
 .livebar { display: flex; align-items: center; gap: 12px; padding: 0 24px; height: 48px; background: var(--side); border-top: 1px solid var(--line); min-width: 0; }

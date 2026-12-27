@@ -8,6 +8,7 @@ KurzFiler for macOS can do these tasks:
 - Change WAV and AIFF audio into K2000 samples.
 - Make programs and keymaps from these samples.
 - Make and edit K2000 programs.
+- Make and edit keymaps.
 - Send the program to a K2000 through MIDI while you edit it. Thus, you can hear each change.
 - Open programs from the memory of a K2000, edit them, and save them in the K2000 again.
 - Send and receive the keymaps, samples and effect of a program through MIDI.
@@ -66,6 +67,38 @@ The editor has these limits:
 - The Mac does not play the sound of a program. To hear it, connect a K2000. Refer to [Hear changes on a K2000](#hear-changes-on-a-k2000).
 - It edits only K2000 programs. KurzFiler keeps programs for the K2500 and the K2600, but the editor does not open them.
 - KurzFiler does not change a program that contains unknown data. When you open this program in the editor, KurzFiler shows a message.
+
+### Keymap editor
+
+A keymap tells the K2000 which sample each key plays. Double-click a keymap to open it, or select **Object > New Keymap**. In the program editor, click **Edit Keymap** on the **Keymap & Pitch** tab.
+
+![The keymap editor shows the key ranges and the velocity ranges](docs/screenshot-keymap-editor.png)
+
+The graph shows the keys from C0 thru G10. Each block is a key range. If the keymap has velocity ranges, the loud range is at the top.
+
+- Click a key range to select it. Click a key of the keyboard to hear it.
+- Drag the edge of a key range to move it. You can also type the low key and the high key.
+- To make a new key range, drag across the keys. Then change the sample, the tuning or the volume.
+- To use a different sample, select it from the list. The list shows the samples of the file and the ROM samples of the K2000.
+- To use an audio file, click **Import Audio File**. KurzFiler adds the sample to the file and to the selected keys.
+- If a sample has more than one root key, click **Use All Root Keys**. Then each key plays the sound with the nearest root key.
+- Click **Original Pitch** to hear the sample at its recorded pitch on the low key.
+- To add a velocity range, click **Add** on the left. Then select its softest and loudest levels.
+- You can undo each change.
+
+More than one program can use the same keymap. The list on the left shows these programs. To change the keymap for only one program, open the keymap from that program and click **Use a Copy Here**.
+
+If the keymap is not in your file, KurzFiler can read it from the K2000. If it is a ROM keymap, KurzFiler makes a copy with a new number.
+
+When you click **Hear on K2000**, KurzFiler sends a copy of the keymap with the name `KurzFiler Edit`. The copy gets the highest free number from 900 thru 999. When you save the program in the K2000, KurzFiler sends the changed keymap to a free number. It does not replace the initial keymap.
+
+The editor has these limits:
+
+- It cannot divide a keymap into two keymaps, or join two keymaps.
+- It does not change the start, the end or the loop of a sample.
+- The keymap editor of the K2000 accepts a maximum of three velocity ranges. KurzFiler accepts eight.
+
+This function is new. We used only a simulated K2000 for the tests.
 
 ### Hear changes on a K2000
 
@@ -189,6 +222,8 @@ xattr -dr com.apple.quarantine /Applications/KurzFiler.app
 | `app/k2-sysex.js` | The MIDI System Exclusive messages of the K2000, and the session that keeps a copy of the program in the instrument. The session also lists, reads and saves programs, and sends keymaps, effects and samples. It operates in Node and in a web browser. |
 | `app/live-panel.js` | The bar that connects the program editor to a K2000. It also has the windows that open and save the programs of the K2000. |
 | `app/program-editor.js` | The user interface of the program editor. |
+| `app/k2-keymap.js` | The key ranges, the velocity ranges and the ROM samples for the keymap editor. It operates in Node and in a web browser. |
+| `app/keymap-editor.js` | The user interface of the keymap editor. |
 | `app/index.html`, `app.js`, `app.css` | The user interface. It also operates in a web browser. To use it in a web browser, open `app/index.html`. In a web browser, the application downloads files. It does not show save dialogs. |
 | `app/main.js`, `app/preload.js` | The Electron shell. It controls the window, the Mac menus, the file dialogs and the file associations. |
 | `build/package.py` | This script makes `KurzFiler.app` from the official Electron macOS arm64 runtime. It also adds an ad-hoc signature to the application. |
@@ -221,12 +256,14 @@ To start the application from the source code, install Electron. Then type `elec
 
 The tests compare the results of this application with the results of the original KurzFiler. The test harness `test/Ref.java` operates the original KurzFiler classes without a user interface. The script `difftest.js` compares their output with the output of this application. Where possible, it compares the files byte by byte.
 
-Six tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `livetest.js`, `livepaneltest.js`, `synthtest.js` and `sendtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
+Eight tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `keymaptest.js` does tests of the keymap functions. `keymapeditortest.js` operates the keymap editor in a web browser. `livetest.js`, `livepaneltest.js`, `synthtest.js` and `sendtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
 
 ```sh
 node test/programtest.js
 node test/livetest.js
+node test/keymaptest.js
 node test/editortest.js    # Playwright for Node is necessary
+node test/keymapeditortest.js # Playwright for Node is necessary
 node test/livepaneltest.js # Playwright for Node is necessary
 node test/synthtest.js     # Playwright for Node is necessary
 node test/sendtest.js      # Playwright for Node is necessary

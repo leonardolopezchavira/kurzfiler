@@ -9,7 +9,7 @@
   const LETTER = { 3: 'Upper', 4: 'Lower' };
 
   /**
-   * host: { head: the part of the top bar with the number and the name, objects(): Map, change(label, fn, mergeKey), dialog, toast, rename(hash, name), closed(), synthName(type, id) }
+   * host: { head: the part of the top bar with the number and the name, objects(): Map, change(label, fn, mergeKey), dialog, toast, rename(hash, name), closed(), synthName(type, id), editKeymap(program, id), covered(): true while the keymap editor is in front }
    */
   window.createProgramEditor = function (el, host) {
     let hash = null, layer = 0, tab = 'layer', block = 1, envTag = P.SEG.AMPENV, signature = null;
@@ -145,9 +145,10 @@
     function soundPage() {
       const F = P.LAYER_FIELDS;
       if (!P.usesKeymap(read(layer, P.ALGORITHM))) return `<div class="pe-grid">${card('Keymap and pitch', '<p class="hint">Algorithms 26 to 31 make their sound with two oscillators. They do not play a keymap, and the pitch is set in the F1 and F2 blocks.</p><button class="btn small" data-tab="dsp">Show Algorithm</button>')}</div>`;
-      return `<div class="pe-grid">${card('Keymap', rows(layer, F.keymap))}${card('Pitch', rows(layer, F.pitch))}</div>`;
+      return `<div class="pe-grid">${card('Keymap', rows(layer, F.keymap), '', keymapButtons())}${card('Pitch', rows(layer, F.pitch))}</div>`;
     }
 
+    const keymapButtons = () => '<span class="tb-flex"></span>' + (read(layer, P.LAYER_FIELDS.keymap[1]) === 1 ? [['Edit Keymap', 0], ['Edit Second', 2]] : [['Edit Keymap', 0]]).map(([t, i]) => `<button class="btn small" type="button" data-keymap="${i}">${t}</button>`).join('');
     function algorithmDiagram(alg, bl, withNames) {
       if (!bl) return '';
       const cells = P.usesKeymap(alg) ? [`<button type="button" class="pe-block pitch" data-tab="sound" style="flex:1"><small>Keymap</small><b>PITCH</b></button>`] : [];
@@ -275,7 +276,7 @@
 
     // ---------------------------------------------------------------- render
     function render(force) {
-      if (!isOpen()) return;
+      if (!isOpen() || host.covered()) return;
       const p = program();
       if (!p || P.whyNotEditable(p)) { close(); return; }
       if (layer >= p.numLayers()) layer = p.numLayers() - 1;
@@ -356,6 +357,7 @@
       const pe = t.closest('[data-pick]'); if (pe) { envTag = +pe.dataset.pick; return render(); }
       const tb = t.closest('[data-tab]'); if (tb) { tab = tb.dataset.tab; return render(); }
       const li = t.closest('[data-layer]'); if (li) { layer = +li.dataset.layer; return render(); }
+      const km = t.closest('[data-keymap]'); if (km) return host.editKeymap(hash, read(layer, P.LAYER_FIELDS.keymap[+km.dataset.keymap]));
       if (t.id === 'pe-alg-all') return chooseAlgorithm();
       const d = t.closest('[data-do]'); if (!d) return;
       const at = layer, n = program().numLayers();
