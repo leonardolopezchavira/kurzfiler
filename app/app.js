@@ -1,7 +1,7 @@
 /* KurzFiler for macOS — user interface. GPL v3 or later. */
 (function () {
   'use strict';
-  const K = window.KRZ, M = window.K2M, P = window.K2P;
+  const K = window.KRZ, M = window.K2M, P = window.K2P, C = window.K2C;
   const $ = (s, el) => (el || document).querySelector(s);
   const $$ = (s, el) => [...(el || document).querySelectorAll(s)];
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -55,22 +55,40 @@
     setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1500);
   }
 
+  // the list for a second file is a copy of the first one
+  {
+    const second = $('#listpane').cloneNode(true); second.hidden = true;
+    for (const n of [second, ...$$('[id]', second)]) n.id += '2';
+    $('#listpane').after(second);
+  }
+
   // ------------------------------------------------------------------ settings
   const settings = { fillMode: 'fill', fillStart: 200 };
   try { Object.assign(settings, JSON.parse(localStorage.getItem('kf-settings') || '{}')); } catch (e) { }
   function saveSettings() { try { localStorage.setItem('kf-settings', JSON.stringify(settings)); } catch (e) { } }
 
   // ------------------------------------------------------------------ document state
-  const state = {
-    objects: new Map(), path: null, name: null, format: 'raw', saved: null,
+  /** a file that is open */
+  const newDoc = () => { const objects = new Map(); return {
+    objects, path: null, name: null, format: 'raw', saved: objects,
     undo: [], redo: [], sel: new Set(), anchor: null, filter: 'all', search: '', sort: { col: 'hash', dir: 1 },
     focusHash: null, editing: null,
     synth: false,         // the document started with programs from the K2000
-    first: new Map()      // the objects as they were in the file or in the K2000
-  };
-  state.saved = state.objects;
-  const dirty = () => state.objects !== state.saved;
-  const objList = () => [...state.objects.values()];
+    first: new Map(),     // the objects as they were in the file or in the K2000
+    open: new Set(),      // side by side: the programs whose layers are shown
+    layer: null,          // side by side: the selected layer { h, i }, while no object is selected
+    rows: [], sig: null,  // what the list shows
+    live: null            // what live.keep() returned when the user went to the other file
+  }; };
+  const docs = [newDoc()];   // one file, or two files side by side
+  let state = docs[0];       // the active file: all commands are for this one
+  const split = () => docs.length > 1;
+  const otherDoc = () => docs.find(d => d !== state) || null;
+  const dirty = (d = state) => d.objects !== d.saved;
+  const objList = (d = state) => [...d.objects.values()];
+  const docName = (d = state) => d.path ? baseName(d.path) : d.name || 'Untitled';
+  /** an element of the list of a file. The list on the right has the same elements, with a 2 after the id. */
+  const at = (id, d = state) => $('#' + id + (d === docs[1] ? '2' : ''));
 
   /**
    * apply a change: fn receives a copy of the object map and mutates it.
@@ -85,7 +103,7 @@
       state.undo.push({ label, objects: state.objects, mergeKey });
       if (state.undo.length > 500) state.undo.shift();
     }
-    state.redo = [];
+    state.redo = []; state.layer = null;
     state.objects = next;
     for (const h of [...state.sel]) if (!next.has(h)) state.sel.delete(h);
     update();
@@ -104,7 +122,7 @@
   function pruneSel() { for (const h of [...state.sel]) if (!state.objects.has(h)) state.sel.delete(h); }
   function resetDoc(objects, path, name, format) {
     state.objects = objects; state.saved = objects; state.path = path; state.name = name; state.format = format || 'raw'; state.first = new Map(objects); state.synth = false;
-    state.undo = []; state.redo = []; state.sel.clear(); state.anchor = null; state.focusHash = null;
+    state.undo = []; state.redo = []; state.sel.clear(); state.anchor = null; state.focusHash = null; state.open.clear(); state.layer = null;
     stopAudio(); closeEditors(); live.forget(); update();
   }
 
@@ -115,7 +133,7 @@
   const selMonoRoot = () => selSamples().filter(s => !s.multiRoot);
   const selKeymaps = () => selOf(K.KKeymap);
   function select(hashes, keepFocus) {
-    state.sel = new Set(hashes);
+    state.sel = new Set(hashes); state.layer = null;
     if (!keepFocus) state.focusHash = hashes.length ? hashes[hashes.length - 1] : null;
     state.anchor = hashes.length ? hashes[0] : null;
     update();
@@ -127,16 +145,16 @@
   const typeMark = t => `<i class="mark" aria-hidden="true">${{ 36: 'P', 37: 'K', 38: 'S', all: 'A' }[t] || 'O'}</i>`;
   const sizeCache = new WeakMap();
   const sizeOf = o => { let s = sizeCache.get(o); if (s === undefined) { s = o.size(); sizeCache.set(o, s); } return s; };
-  function visibleRows() {
-    let list = objList();
-    const f = state.filter;
+  function visibleRows(d = state) {
+    let list = objList(d);
+    const f = d.filter;
     if (f === 'program') list = list.filter(o => o.type === K.T_PROGRAM);
     else if (f === 'keymap') list = list.filter(o => o.type === K.T_KEYMAP);
     else if (f === 'sample') list = list.filter(o => o.type === K.T_SAMPLE);
     else if (f === 'other') list = list.filter(o => ![36, 37, 38].includes(o.type));
-    const q = state.search.trim().toLowerCase();
+    const q = d.search.trim().toLowerCase();
     if (q) list = list.filter(o => o.name.toLowerCase().includes(q) || String(o.id) === q || o.description().toLowerCase().includes(q));
-    const { col, dir } = state.sort;
+    const { col, dir } = d.sort;
     const key = {
       hash: o => o.hash, id: o => o.id * 1000 + o.type, type: o => o.typeName + String(o.id).padStart(5, '0'),
       name: o => o.name.toLowerCase(), info: o => o.description(), size: o => sizeOf(o)
@@ -146,11 +164,10 @@
   }
 
   // ------------------------------------------------------------------ rendering
-  let rowsCache = [];
   function update() {
     if (keymapEditor.isOpen()) keymapEditor.render();
     if (editor.isOpen()) editor.render(); // the list is hidden and is brought up to date when the editor closes
-    if (!editing()) { renderSidebar(); renderTable(); renderInspector(); }
+    if (!editing()) { renderSidebar(); for (const d of docs) renderTable(false, d); renderInspector(); }
     renderStatus(); syncCommands();
     live.follow();
   }
@@ -161,7 +178,8 @@
     const items = [['all', 'All Objects', 'all'], ['program', 'Programs', 36], ['keymap', 'Keymaps', 37], ['sample', 'Samples', 38], ['other', 'Other', 0]];
     $('#typelist').innerHTML = items.map(([k, label, c]) =>
       `<li data-filter="${k}" class="${state.filter === k ? 'on' : ''}">${typeMark(c)}${label}<span class="n">${counts[k]}</span></li>`).join('');
-    $('#list-title').textContent = items.find(i => i[0] === state.filter)[1];
+    $('#side-title').textContent = split() ? 'Objects in ' + docName() : 'Objects';
+    for (const d of docs) { const t = at('list-title', d); t.textContent = split() ? docName(d) : items.find(i => i[0] === d.filter)[1]; t.title = split() ? d.path || docName(d) : ''; }
     const fm = { fill: ['Fill, from ' + settings.fillStart, 'New objects get the first free numbers from ' + settings.fillStart + '.'], append: ['Append', 'Objects keep their numbers, or move to the next free one.'], merge: ['Merge', 'Objects keep their numbers and replace existing ones.'] }[settings.fillMode];
     $('#fillbox').textContent = fm[0]; $('#fillbox').title = fm[1];
     let pram = 0, ram = 0;
@@ -170,36 +188,48 @@
     $('#lcd-ram').textContent = fmtBytes(ram);
     $('#lcd-count').textContent = all.length;
   }
-  let tableSig = null;
-  function renderTable(force) {
-    const sig = [state.objects, state.filter, state.search, state.sort.col, state.sort.dir];
-    if (!force && tableSig && sig.every((v, i) => v === tableSig[i])) {
-      $$('#rows tr[data-h]').forEach(tr => tr.classList.toggle('sel', state.sel.has(+tr.dataset.h)));
-      return;
+  function renderTable(force, d = state) {
+    const sig = [d.objects, d.filter, d.search, d.sort.col, d.sort.dir, split(), [...d.open].join()], body = at('rows', d);
+    if (force || !d.sig || sig.some((v, i) => v !== d.sig[i])) {
+      d.sig = sig;
+      const rows = d.rows = visibleRows(d);
+      $$('th', at('objects', d)).forEach(th => { const on = th.dataset.sort === d.sort.col; th.classList.toggle('sorted', on); th.classList.toggle('desc', on && d.sort.dir < 0); });
+      body.innerHTML = rows.map(o => `<tr data-h="${o.hash}" ${split() ? 'draggable="true"' : ''}><td class="id">${o.id}</td><td><span class="tag">${typeMark(o.type)}<span class="t">${o.typeName}</span></span></td><td class="name">${split() ? twist(d, o) : ''}${esc(o.name)}</td><td class="info">${esc(o.description())}</td><td class="size">${sizeOf(o).toLocaleString()}</td></tr>${split() && d.open.has(o.hash) ? layerRows(d, o) : ''}`).join('');
+      at('empty', d).classList.toggle('show', d.objects.size === 0);
+      if (d.objects.size && !rows.length) body.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:30px">No objects match.</td></tr>';
     }
-    tableSig = sig;
-    const rows = visibleRows();
-    rowsCache = rows;
-    $$('#objects th').forEach(th => { const on = th.dataset.sort === state.sort.col; th.classList.toggle('sorted', on); th.classList.toggle('desc', on && state.sort.dir < 0); });
-    const html = [];
-    for (const o of rows) {
-      html.push(`<tr data-h="${o.hash}" class="${state.sel.has(o.hash) ? 'sel' : ''}"><td class="id">${o.id}</td><td><span class="tag">${typeMark(o.type)}${o.typeName}</span></td><td class="name">${esc(o.name)}</td><td class="info">${esc(o.description())}</td><td class="size">${sizeOf(o).toLocaleString()}</td></tr>`);
-    }
-    $('#rows').innerHTML = html.join('');
-    $('#empty').classList.toggle('show', state.objects.size === 0);
-    if (state.objects.size && !rows.length) $('#rows').innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:30px">No objects match.</td></tr>';
+    const l = pickedLayer(d);
+    $$('tr[data-h]', body).forEach(tr => tr.classList.toggle('sel', d.sel.has(+tr.dataset.h)));
+    $$('tr[data-l]', body).forEach(tr => tr.classList.toggle('sel', !!l && +tr.dataset.p === l.h && +tr.dataset.l === l.i));
   }
+
+  // ---- layers in the list, while two files are side by side
+  const hasLayers = o => o instanceof K.KProgram && !P.whyNotEditable(o);
+  /** the selected layer { h, i } of a file, or null */
+  const pickedLayer = d => { const l = d.layer, p = l && !d.sel.size && d.open.has(l.h) && d.objects.get(l.h); return p && l.i < p.numLayers() ? l : null; };
+  const twist = (d, o) => hasLayers(o) ? `<button type="button" class="twist" data-twist="${o.hash}" tabindex="-1" aria-expanded="${d.open.has(o.hash)}" aria-label="Layers of ${esc(o.name)}" title="Show the layers"><svg viewBox="0 0 10 10"><path d="M3.5 1.5 7 5 3.5 8.5"/></svg></button>` : '<i class="twist"></i>';
+  /** what the user reads for a layer: [name, details] */
+  function layerText(d, p, i) {
+    const [lo, hi] = P.LAYER_FIELDS.range, id = P.get(p, i, P.LAYER_FIELDS.keymap[0]), alg = P.get(p, i, P.ALGORITHM), k = d.objects.get(K.makeHash(id, K.T_KEYMAP));
+    const name = !P.usesKeymap(alg) ? 'Oscillators' : !id ? 'No keymap' : (k && k.name) || P.romKeymapName(id) || 'Keymap ' + id;
+    return [name, K.noteName(P.get(p, i, lo)) + ' – ' + K.noteName(P.get(p, i, hi)) + ' · Alg ' + alg];
+  }
+  const layerRows = (d, p) => !hasLayers(p) ? '' : Array.from({ length: p.numLayers() }, (_, i) => { const [name, info] = layerText(d, p, i); return `<tr class="layer" draggable="true" data-p="${p.hash}" data-l="${i}"><td></td><td></td><td class="name">Layer ${i + 1} · ${esc(name)}</td><td class="info">${esc(info)}</td><td></td></tr>`; }).join('');
+  function showLayers(d, h, on) { if (on) d.open.add(h); else d.open.delete(h); update(); }
   function renderStatus() {
-    const name = state.path ? baseName(state.path) : (state.name || 'Untitled');
+    const name = docName();
     $('#st-file').textContent = name; $('#st-file').title = state.path || name;
     $('#st-dirty').hidden = !dirty();
     $('#tb-save').textContent = toSynth() ? 'Save to K2000…' : 'Save to File';
-    const n = state.sel.size;
-    $('#st-sel').textContent = n ? n + ' of ' + state.objects.size + ' selected' : '';
-    host.title({ title: name, path: state.path, dirty: dirty() });
+    for (const d of docs) {
+      const n = d.sel.size;
+      at('st-sel', d).textContent = n ? n + ' of ' + d.objects.size + ' selected' : pickedLayer(d) ? 'Layer ' + (d.layer.i + 1) + ' selected' : split() ? d.objects.size + (d.objects.size === 1 ? ' object' : ' objects') : '';
+      at('st-edited', d).hidden = !split() || !dirty(d); at('listpane', d).classList.toggle('active', d === state);
+    }
+    host.title({ title: name, path: state.path, dirty: docs.some(dirty) });
   }
   function scrollToHash(h) {
-    const tr = $(`#rows tr[data-h="${h}"]`);
+    const tr = $(`tr[data-h="${h}"]`, at('rows'));
     if (tr) tr.scrollIntoView({ block: 'nearest' });
   }
 
@@ -208,6 +238,7 @@
   let veloTab = 0, subSound = 0;
   function renderInspector() {
     const el = $('#inspector');
+    if (split()) { el.innerHTML = ''; inspectorKey = null; veloTab = 0; subSound = 0; return; } // the second file has its place
     const sel = selected();
     if (sel.length !== 1) {
       inspectorKey = null;
@@ -377,7 +408,7 @@
     head: $('.tb-edit'),
     objects: () => state.objects, change, toast: (...a) => toast(...a), dialog: (...a) => dialog(...a),
     rename: (h, name) => renameObjects([[h, name]]), synthName: (type, id) => live.nameOf(type, id), editKeymap, covered: () => keymapEditor.isOpen(),
-    closed: () => { update(); if (state.focusHash !== null) scrollToHash(state.focusHash); $('#tablewrap').focus(); }
+    closed: () => { update(); if (state.focusHash !== null) scrollToHash(state.focusHash); at('tablewrap').focus(); }
   });
 
   // ------------------------------------------------------------------ keymap editor
@@ -413,7 +444,7 @@
     copyFor(program, h) {
       const k = copyKeymap(program, h); keymapEditor.close(); openKeymap(k, program);
     },
-    closed: () => { if (editor.isOpen()) editor.render(true); if (editor.isOpen()) document.body.classList.add('editing'); update(); if (!editing()) { if (state.focusHash !== null) scrollToHash(state.focusHash); $('#tablewrap').focus(); } }
+    closed: () => { if (editor.isOpen()) editor.render(true); if (editor.isOpen()) document.body.classList.add('editing'); update(); if (!editing()) { if (state.focusHash !== null) scrollToHash(state.focusHash); at('tablewrap').focus(); } }
   });
   /** a number that no object has, and that no program or keymap uses for an object that is only in the K2000 */
   function freeHash(type) {
@@ -481,7 +512,7 @@
     sync: () => syncCommands(),
     async openFile() { const f = await host.open('krz', false); return f && f.find(Boolean) || null; },
     async saveFile(p, related) {
-      const path = await host.save((p.name.trim() || 'Program').replace(/[\/\\:]/g, '-') + '.krz', 'krz'); if (!path) return false;
+      const path = await host.save((p.name.trim() || 'Program').replace(/[\/\\:]/g, '-') + '.krz', 'krz'); if (!path || refuseOther(path)) return false;
       const own = K.dependantsRecursive(state.objects, p.hash).map(h => state.objects.get(h));
       if (state.objects.size === 1 + own.length) return writeDoc(path, 'krz', related);
       try { if (await host.write(path, K.writeKRZ([p, ...own, ...related], 'krz'))) { toast('Saved ' + baseName(path) + withRelated(related)); return true; } }
@@ -533,7 +564,7 @@
   async function askSaveChanges(verb) {
     commitEditors();
     if (!dirty()) return true;
-    const name = state.path ? baseName(state.path) : 'Untitled';
+    const name = docName();
     const r = await dialog('Save changes?', `<p>Do you want to save the changes you made to <b>${esc(name)}</b> before ${verb}?</p><p class="hint">Your changes will be lost if you don't save them.</p>`,
       [{ label: "Don't Save", value: 'discard', left: true }, { label: 'Cancel', cancel: true }, { label: 'Save', value: 'save', primary: true }]);
     if (!r) return false;
@@ -549,6 +580,7 @@
     const krz = files.filter(f => K.detectKind(f.data) === 'krz');
     if (!krz.length) return importFiles(files);
     const first = krz[0];
+    if (openInOther(first.path)) return alertBox('This file is already open', `<p><b>${esc(first.name)}</b> is on the other side.</p>`);
     let parsed;
     try { parsed = K.parseKRZ(first.data); } catch (e) { return alertBox('Could not open the file', `<p><b>${esc(first.name)}</b></p><p>${esc(e.message)}</p>`); }
     // the original renumbered on open in Fill mode; here the instrument's numbers are kept
@@ -559,6 +591,9 @@
     if (rest.length) await importFiles(rest, true);
     else toast('Opened ' + first.name + ' — ' + state.objects.size + ' objects');
   }
+  /** true if this is the file on the other side. If both sides had it, one could overwrite the changes of the other. */
+  const openInOther = path => !!path && docs.some(d => d !== state && d.path && d.path.toLowerCase() === path.toLowerCase());
+  const refuseOther = path => openInOther(path) && !!alertBox('This file is open on the other side', `<p>Save with a different name, or close <b>${esc(baseName(path))}</b> first.</p>`);
   async function importFiles(files, mergedIntoOpen) {
     closeEditors();
     const incoming = []; const errors = [];
@@ -643,12 +678,94 @@
     const fmt = await chooseFormat('Save As', objList()); if (!fmt) return false;
     const related = await relatedOf(objList()); if (!related) return false;
     const base = (state.name || 'Untitled').replace(/\.[^.]+$/, '');
-    const path = await host.save(base + K.FORMATS[fmt].ext, fmt); if (!path) return false;
+    const path = await host.save(base + K.FORMATS[fmt].ext, fmt); if (!path || refuseOther(path)) return false;
     return writeDoc(path, fmt, related);
+  }
+
+  // ------------------------------------------------------------------ two files side by side
+  /** makes a file the active one; false if that is not possible now */
+  function activate(d) {
+    if (d === state) return true;
+    if (live.busy()) { toast('KurzFiler still uses the K2000 for ' + docName() + '.', true); return false; }
+    const n = document.activeElement; if (n && n.matches('input.rename')) n.blur(); // the new name is for the file that was active
+    stopAudio(); closeEditors();
+    state.live = live.keep(); state = d; live.use(d.live);
+    // a dialog gives the focus back when it closes, and the list with the focus is the active one
+    if (at('listpane', otherDoc() || d).contains(document.activeElement)) at('tablewrap').focus({ preventScroll: true });
+    update();
+    return true;
+  }
+  function addSecond() {
+    docs.push(newDoc()); docs[1].filter = state.filter; layout(); activate(docs[1]); at('tablewrap').focus();
+  }
+  /** closes one of two files. The other file gets all the space. */
+  async function closeFile() {
+    const d = state; if (!await askSaveChanges('closing it') || !split() || state !== d || !activate(otherDoc())) return;
+    docs.splice(docs.indexOf(d), 1); layout(); update(); if (state.focusHash !== null) scrollToHash(state.focusHash); at('tablewrap').focus();
+  }
+  /** after the number of files changed */
+  function layout() {
+    document.body.classList.toggle('split', split()); $('#listpane2').hidden = !split();
+    for (const d of docs) { d.sig = null; at('search', d).value = d.search; }
+  }
+  /** asks for each file with changes; false if the user stops */
+  async function askSaveAll(verb) {
+    if (!await askSaveChanges(verb)) return false;
+    const d = otherDoc(); return !d || !dirty(d) || (activate(d) && askSaveChanges(verb));
+  }
+  const count = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
+  /** "2 programs, 1 keymap and 5 samples" */
+  function countText(objs) {
+    const by = new Map(); const rank = t => t >= 36 ? t : 99 + t; for (const o of [...objs].sort((a, b) => rank(a.type) - rank(b.type))) by.set(o.typeName, (by.get(o.typeName) || 0) + 1);
+    const l = [...by].map(([t, n]) => count(n, t === 'QA Bank' ? t : t.toLowerCase())); return l.length > 1 ? l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1] : l[0];
+  }
+  /** puts the objects of a plan from K2C into a file, and shows them there. done(plan) gives the message. */
+  async function carryOut(from, to, make, label, done, extra) {
+    let plan; try { plan = make(); } catch (e) { return alertBox('Could not copy', `<p>${esc(e.message)}</p>`); }
+    if (plan.replaced.length) {
+      const l = plan.replaced;
+      const r = await dialog('Replace objects?', `<p>The numbers for new objects are set to <b>Merge</b>. Thus, the copy replaces ${count(l.length, 'object')} in <b>${esc(docName(to))}</b>:</p><ul>${l.slice(0, 6).map(o => `<li>${o.typeName} ${o.id} ${esc(o.name)}</li>`).join('')}${l.length > 6 ? `<li>and ${l.length - 6} more</li>` : ''}</ul>`, [{ label: 'Cancel', cancel: true }, { label: 'Replace', danger: true, primary: true }]);
+      if (!r) return;
+    }
+    if (!activate(to)) return;
+    if (plan.objects.size) change(label, m => { for (const [h, o] of plan.objects) m.set(h, o); });
+    if (extra) extra(plan);
+    if (!plan.roots.every(h => visibleRows().some(o => o.hash === h))) { state.filter = 'all'; state.search = ''; at('search').value = ''; }
+    select(plan.roots); toast(done(plan)); at('tablewrap').focus();
+    const notes = plan.missing.slice(0, 3).map(({ hash: h, by, other }) => `${by.typeName} "${by.name}" uses ${K.typeName(h).toLowerCase()} ${K.hashID(h)}, which is not in ${docName(from)}.` + (other && from !== to ? ` In ${docName(to)}, this number is "${other.name}".` : ''));
+    if (plan.missing.length > 3) notes.push(`${plan.missing.length - 3} more objects are not in the file.`);
+    if (plan.missing.length && from.synth) notes.push('These objects are only in the K2000. To copy them too, first save the program to a .KRZ file, and then open this file here.');
+    const kinds = new Set([...plan.objects.values()].map(o => o.type));
+    if ([...plan.objects.values()].some(o => o instanceof K.KProgram && o.mode() > 3) && from !== to) notes.push('KurzFiler does not copy the KDFX studio of a program.');
+    if ([K.T_SETUP, 111, 112].some(t => kinds.has(t))) notes.push('Setups, songs and QA banks keep the program numbers that they had.');
+    if (plan.globals) notes.push('This program has its own ASR2, LFO2, FUN2 and FUN4 for all layers, so the new layer can sound different.');
+    if (notes.length) toast(notes.join('  •  '), true);
+  }
+  function copyObjects(from, to, hashes) {
+    return carryOut(from, to, () => C.copy(from.objects, hashes, to.objects, settings.fillMode, settings.fillStart), 'Copy from ' + docName(from), p => {
+      const there = new Set(p.reused).size, name = docName(to);
+      return !p.objects.size ? (p.roots.length === 1 ? 'This object is' : 'These objects are') + ' already in ' + name : 'Copied ' + countText(p.objects.values()) + ' to ' + name + (there ? '. ' + count(there, 'object') + (there === 1 ? ' was' : ' were') + ' already there.' : '');
+    });
+  }
+  /** copies layer i of program h to the end of program p */
+  function copyLayer(from, to, { h, i }, p) {
+    return carryOut(from, to, () => C.copyLayer(from.objects, h, i, to.objects, p, settings.fillMode, settings.fillStart), 'Copy Layer', plan => {
+      const more = [...plan.objects.values()].filter(o => o.hash !== p), n = plan.layer + 1;
+      return `Copied the layer to ${state.objects.get(p).name}, as layer ${n}` + (more.length ? ', with ' + countText(more) : '') + (n === 4 ? '. The K2000 plays programs with more than 3 layers only on its drum channel.' : '');
+    }, () => state.open.add(p));
   }
 
   // ------------------------------------------------------------------ commands
   const commands = {
+    addSecond: { enabled: () => !split() && !live.busy(), run: addSecond },
+    closeFile: { enabled: split, run: closeFile },
+    copyToOther: {
+      enabled: () => split() && (state.sel.size > 0 || !!pickedLayer(state)), run: () => {
+        const from = state, to = otherDoc(), l = pickedLayer(from); if (!l) return copyObjects(from, to, selected().map(o => o.hash));
+        const p = to.sel.size === 1 && to.objects.get([...to.sel][0]); if (!(p instanceof K.KProgram)) return toast('Select one program in ' + docName(to) + ' first. The layer goes into this program.', true);
+        return copyLayer(from, to, l, p.hash);
+      }
+    },
     new: { enabled: () => state.objects.size > 0 || !!state.path || dirty(), run: async () => { if (await askSaveChanges('starting a new file')) resetDoc(new Map(), null, null, 'raw'); } },
     open: { enabled: () => true, run: async () => { if (!(await askSaveChanges('opening another file'))) return; const f = await host.open('krz', true); if (f && f.length) openFiles(f); } },
     revert: {
@@ -682,7 +799,7 @@
         const objs = hashes.map(h => state.objects.get(h));
         const fmt = await chooseFormat('Save Selected', objs); if (!fmt) return;
         const related = await relatedOf(objs); if (!related) return;
-        const path = await host.save('Selection' + K.FORMATS[fmt].ext, fmt); if (!path) return;
+        const path = await host.save('Selection' + K.FORMATS[fmt].ext, fmt); if (!path || refuseOther(path)) return;
         try { await host.write(path, K.writeKRZ([...objs, ...related], fmt)); toast('Saved ' + (objs.length + related.length) + ' objects to ' + baseName(path)); }
         catch (e) { alertBox('Could not save', `<p>${esc(e.message)}</p>`); }
       }
@@ -705,7 +822,7 @@
         for (const o of all) { pram += sizeOf(o); if (o instanceof K.KSample) ram += o.ramSize(); by[o.typeName] = (by[o.typeName] || 0) + 1; }
         const progs = all.filter(o => o instanceof K.KProgram);
         const need = progs.some(p => p.mode() > 3) ? 'K2500 / K2600 with KDFX' : progs.some(p => p.mode() === 3) ? 'K2500 or K2600' : 'K2000 or later';
-        alertBox('File Information', `<dl class="stat"><dt>File</dt><dd>${esc(state.path ? baseName(state.path) : 'Untitled')}</dd><dt>Number of objects</dt><dd>${all.length}</dd>
+        alertBox('File Information', `<dl class="stat"><dt>File</dt><dd>${esc(docName())}</dd><dt>Number of objects</dt><dd>${all.length}</dd>
           ${Object.entries(by).map(([k, v]) => `<dt>&nbsp;&nbsp;${k}s</dt><dd>${v}</dd>`).join('')}
           <dt>Program RAM (PRAM) needed</dt><dd>${pram.toLocaleString()} bytes</dd><dt>Sample RAM needed</dt><dd>${Math.floor(ram / 1024).toLocaleString()} KB</dd><dt>Programs need</dt><dd>${need}</dd></dl>`);
       }
@@ -730,7 +847,7 @@
         toast('Deleted ' + del.size + ' object' + (del.size === 1 ? '' : 's'));
       }
     },
-    selectAll: { enabled: () => state.objects.size > 0, run: () => select(rowsCache.map(o => o.hash), true) },
+    selectAll: { enabled: () => state.objects.size > 0, run: () => select(state.rows.map(o => o.hash), true) },
     deselect: { enabled: () => state.sel.size > 0, run: () => select([]) },
     selectDependants: {
       enabled: () => selected().some(o => K.directDependants(state.objects, o.hash).length), run: () => {
@@ -842,7 +959,7 @@
     newKeymap: {
       enabled: () => true, run: () => {
         const k = M.newKeymap(K.hashID(freeHash(K.T_KEYMAP)), 'New Keymap');
-        change('New Keymap', m => { m.set(k.hash, k); }); state.filter = 'all'; state.search = ''; $('#search').value = ''; select([k.hash]); openKeymap(k.hash);
+        change('New Keymap', m => { m.set(k.hash, k); }); state.filter = 'all'; state.search = ''; at('search').value = ''; select([k.hash]); openKeymap(k.hash);
       }
     },
     duplicateKeymap: {
@@ -905,6 +1022,7 @@
         <dt>Open from K2000</dt><dd style="text-align:left">Shows the programs from 200 thru 999 in your K2000. Select one to edit it. Then click Save to K2000 to save it in the K2000 or in a file.</dd>
         <dt>Save</dt><dd style="text-align:left">The Save button is at the top right. Click the arrow adjacent to it to see the other save functions.</dd>
         <dt>Import</dt><dd style="text-align:left">Adds WAV, AIFF or IFF audio as samples, or adds the objects of other Kurzweil files. The Fill Mode sets the numbers.</dd>
+        <dt>Add Second File</dt><dd style="text-align:left">Shows two files side by side. Drag programs, keymaps or samples from one file to the other. KurzFiler also copies the objects that they use. Click the arrow adjacent to a program to see its layers. Drag a layer to a program to add it there. The commands are for the file that you clicked last.</dd>
         <dt>Edit Program</dt><dd style="text-align:left">Double-click a K2000 program. Drag a slider, or type a value and push Return. Push an arrow key to change a value by one step. Hold Shift to change it by 10 steps. Push Esc to close the editor.</dd>
         <dt>New Program</dt><dd style="text-align:left">Makes a program with one layer that plays keymap 1, and opens it.</dd>
         <dt>Hear on K2000</dt><dd style="text-align:left">While you edit a program, KurzFiler sends each change through MIDI to a copy in your K2000. The copy gets the highest free number from 900 thru 999. If your K2000 does not have the keymaps, samples and effect of the program, click Send to send them.</dd>
@@ -921,7 +1039,7 @@
 
   function openNewProgram(added) {
     state.sel = new Set(added); state.anchor = state.focusHash = added[0];
-    state.filter = 'all'; state.search = ''; $('#search').value = '';
+    state.filter = 'all'; state.search = ''; at('search').value = '';
     editor.open(added[0]); update();
   }
   function guessRoot(name) {
@@ -964,8 +1082,8 @@
     if (truncated) toast('Names longer than 16 characters were shortened.');
   }
   function startInlineRename(h) {
-    const tr = $(`#rows tr[data-h="${h}"]`); if (!tr) return;
-    scrollToHash(h);
+    const tr = $(`tr[data-h="${h}"]`, at('rows')); if (!tr) return;
+    scrollToHash(h); tr.draggable = false; // the mouse selects text now
     const td = $('td.name', tr); const o = state.objects.get(h);
     state.editing = h;
     td.innerHTML = `<input class="rename" maxlength="16" spellcheck="false" value="${esc(o.name)}">`;
@@ -974,7 +1092,7 @@
     const finish = (commit) => {
       if (done) return; done = true; state.editing = null;
       if (commit && inp.value !== o.name) renameObjects([[h, inp.value]]); else renderTable(true);
-      $('#tablewrap').focus();
+      at('tablewrap').focus();
     };
     inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false); });
     inp.addEventListener('blur', () => finish(true));
@@ -1010,8 +1128,8 @@
 
   // ------------------------------------------------------------------ fallback HTML menu (browser only)
   const MENU = [
-    ['File', [['new', 'New', '⌘N'], ['open', 'Open…', '⌘O'], ['openFromSynth', 'Open from K2000…', '⇧⌘O'], ['revert', 'Revert'], ['import', 'Import…', '⌘I'], '-', ['remap', 'Remap IDs…'], '-', ['save', 'Save', '⌘S'], ['saveAs', 'Save As…', '⇧⌘S'], ['saveToSynth', 'Save to K2000…'], ['saveSelected', 'Save Selected…'], ['exportWav', 'Export Samples as WAV…', '⌘E'], '-', ['fileInfo', 'File Information', '⌘J']]],
-    ['Edit', [['undo', 'Undo', '⌘Z'], ['redo', 'Redo', '⇧⌘Z'], '-', ['delete', 'Delete', '⌫'], '-', ['selectAll', 'Select All', '⌘A'], ['deselect', 'Deselect', '⌘D'], ['selectDependants', 'Select Dependants', '⌘↓'], ['selectUsers', 'Select Users', '⌘↑']]],
+    ['File', [['new', 'New', '⌘N'], ['open', 'Open…', '⌘O'], ['openFromSynth', 'Open from K2000…', '⇧⌘O'], ['revert', 'Revert'], ['import', 'Import…', '⌘I'], '-', ['remap', 'Remap IDs…'], '-', ['addSecond', 'Add Second File'], ['closeFile', 'Close This File'], '-', ['save', 'Save', '⌘S'], ['saveAs', 'Save As…', '⇧⌘S'], ['saveToSynth', 'Save to K2000…'], ['saveSelected', 'Save Selected…'], ['exportWav', 'Export Samples as WAV…', '⌘E'], '-', ['fileInfo', 'File Information', '⌘J']]],
+    ['Edit', [['undo', 'Undo', '⌘Z'], ['redo', 'Redo', '⇧⌘Z'], '-', ['delete', 'Delete', '⌫'], ['copyToOther', 'Copy to Other File'], '-', ['selectAll', 'Select All', '⌘A'], ['deselect', 'Deselect', '⌘D'], ['selectDependants', 'Select Dependants', '⌘↓'], ['selectUsers', 'Select Users', '⌘↑']]],
     ['Object', [['rename', 'Rename', '↩'], '-', 'Sample', ['setRoot', 'Set Root Key…', '⌘R'], ['guessRoot', 'Guess Root from Name'], ['altStart', 'AltStart to SampleEnd'], ['play', 'Play Sample', 'Space'], '-', 'Keymap', ['editKeymap', 'Edit Keymap', '⌘K'], ['newKeymap', 'New Keymap'], ['duplicateKeymap', 'Duplicate Keymap'], ['compact', 'Compact Keymap'], ['velosplit', 'New Velocity Split Keymap…'], '-', 'Program', ['editProgram', 'Edit Program', '⌘P'], ['newProgram', 'New Program', '⇧⌘N'], ['duplicateProgram', 'Duplicate Program'], ['live', 'Hear on K2000', '⌘L'], ['midiSettings', 'MIDI Settings…'], ['newDrumset', 'New Drumset…'], ['newInstrument', 'New Instrument…']]],
     ['Options', [['fillMode', 'Fill Mode…']]],
     ['Help', [['help', 'KurzFiler Help'], ['about', 'About KurzFiler']]]
@@ -1037,9 +1155,11 @@
     const b = e.target.closest('[data-cmd]');
     if (b && !b.disabled) { run(b.dataset.cmd); return; }
     const f = e.target.closest('[data-filter]');
-    if (f) { state.filter = f.dataset.filter; update(); return; }
+    if (f) { for (const d of docs) d.filter = f.dataset.filter; update(); return; } // for both files, so that you can compare them
+    const tt = e.target.closest('[data-twist]');
+    if (tt) { const h = +tt.dataset.twist; showLayers(state, h, !state.open.has(h)); return; }
     const g = e.target.closest('[data-goto]');
-    if (g) { const h = +g.dataset.goto; if (!visibleRows().some(o => o.hash === h)) { state.filter = 'all'; state.search = ''; $('#search').value = ''; } select([h]); return; }
+    if (g) { const h = +g.dataset.goto; if (!visibleRows().some(o => o.hash === h)) { state.filter = 'all'; state.search = ''; at('search').value = ''; } select([h]); return; }
     if (e.target.id === 'play') { run('play'); return; }
     const sb = e.target.closest('[data-sub]');
     if (sb) { subSound = +sb.dataset.sub; $$('#subsel button').forEach(x => x.classList.toggle('on', x === sb)); stopAudio(); drawWave(selected()[0]); return; }
@@ -1064,25 +1184,70 @@
     $$('#kbd .k.on').forEach(x => x.classList.remove('on')); el.classList.add('on');
   }
 
-  // table selection
-  const tw = $('#tablewrap');
-  tw.addEventListener('mousedown', e => {
-    const tr = e.target.closest('tr[data-h]');
-    if (!tr) { if (!e.target.closest('th') && !e.target.closest('.empty') && state.sel.size) select([]); return; }
-    const h = +tr.dataset.h;
-    if (e.metaKey || e.ctrlKey) { if (state.sel.has(h)) state.sel.delete(h); else state.sel.add(h); state.anchor = h; state.focusHash = h; update(); }
-    else if (e.shiftKey && state.anchor !== null) {
-      const ids = rowsCache.map(o => o.hash); const a = ids.indexOf(state.anchor), b = ids.indexOf(h);
-      if (a >= 0 && b >= 0) { state.sel = new Set(ids.slice(Math.min(a, b), Math.max(a, b) + 1)); state.focusHash = h; update(); }
-    } else if (!(state.sel.has(h) && state.sel.size > 1 && e.button === 2)) { state.sel = new Set([h]); state.anchor = h; state.focusHash = h; update(); }
+  // table selection. Each list has its own file, which the mouse or the focus makes the active one.
+  const layerAt = tr => ({ h: +tr.dataset.p, i: +tr.dataset.l });
+  let drag = null;       // what the user drags from a list: { from: file, hashes } or { from, layer }
+  [$('#listpane'), $('#listpane2')].forEach((pane, side) => {
+    const doc = () => docs[side], tw = $('.table-wrap', pane);
+    let single = null;   // a click on one of more selected rows selects only this one, but not before the mouse button is up: it can be a drag
+    pane.addEventListener('mousedown', e => { if (!activate(doc())) { e.preventDefault(); e.stopPropagation(); } }, true);
+    pane.addEventListener('focusin', () => activate(doc()));
+    tw.addEventListener('mousedown', e => {
+      single = null; if (e.target.closest('[data-twist]')) return;
+      const lt = e.target.closest('tr[data-l]');
+      if (lt) { select([]); state.layer = layerAt(lt); update(); return; }
+      const tr = e.target.closest('tr[data-h]');
+      if (!tr) { if (!e.target.closest('th') && !e.target.closest('.empty') && (state.sel.size || state.layer)) select([]); return; }
+      const h = +tr.dataset.h; state.layer = null;
+      if (e.metaKey || e.ctrlKey) { if (state.sel.has(h)) state.sel.delete(h); else state.sel.add(h); state.anchor = h; state.focusHash = h; update(); }
+      else if (e.shiftKey && state.anchor !== null) {
+        const ids = state.rows.map(o => o.hash); const a = ids.indexOf(state.anchor), b = ids.indexOf(h);
+        if (a >= 0 && b >= 0) { state.sel = new Set(ids.slice(Math.min(a, b), Math.max(a, b) + 1)); state.focusHash = h; update(); }
+      } else if (split() && state.sel.has(h) && state.sel.size > 1) { if (e.button === 0) single = h; }
+      else if (!(state.sel.has(h) && state.sel.size > 1 && e.button === 2)) { state.sel = new Set([h]); state.anchor = h; state.focusHash = h; update(); }
+    });
+    tw.addEventListener('mouseup', () => { if (single !== null) { state.sel = new Set([single]); state.anchor = state.focusHash = single; single = null; update(); } });
+    tw.addEventListener('dblclick', e => {
+      if (e.target.closest('[data-twist]')) return;
+      const td = e.target.closest('td.name'); const tr = e.target.closest('tr[data-h]');
+      if (tr && state.objects.get(+tr.dataset.h) instanceof K.KProgram) run('editProgram');
+      else if (tr && state.objects.get(+tr.dataset.h) instanceof K.KKeymap) run('editKeymap');
+      else if (td && tr) startInlineRename(+tr.dataset.h);
+      else if (tr) { const o = state.objects.get(+tr.dataset.h); if (o instanceof K.KSample) run('play'); }
+    });
+    $('input[type=search]', pane).addEventListener('input', e => { doc().search = e.target.value; renderTable(false, doc()); });
+
+    // drag objects to the other list, or a layer to a program
+    tw.addEventListener('dragstart', e => {
+      const tr = e.target.closest && e.target.closest('tr[draggable=true]'); if (!tr || !split() || !activate(doc())) return e.preventDefault();
+      single = null;
+      const from = doc(), layer = tr.dataset.l ? layerAt(tr) : null, objs = selected(); if (!layer && !objs.length) return e.preventDefault();
+      drag = layer ? { from, layer } : { from, hashes: objs.map(o => o.hash) };
+      const text = layer ? 'Layer ' + (layer.i + 1) + ' of ' + from.objects.get(layer.h).name : objs.length === 1 ? objs[0].typeName + ' ' + objs[0].name : objs.length + ' objects';
+      const b = $('#dragged'); b.textContent = text; e.dataTransfer.setDragImage(b, -8, 14); e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData('text/plain', text);
+      document.body.classList.add(layer ? 'drag-layer' : 'drag-objects');
+    });
+    /** the row of the program that gets the layer, or null */
+    const rowFor = e => {
+      const t = e.target.closest && e.target.closest('tr[data-h], tr[data-l]'); if (!t) return null;
+      const h = +(t.dataset.h || t.dataset.p), o = doc().objects.get(h);
+      return hasLayers(o) && !(doc() === drag.from && h === drag.layer.h) ? $(`tr[data-h="${h}"]`, tw) : null;
+    };
+    const mark = n => { $$('.drop-here').forEach(x => { if (x !== n) x.classList.remove('drop-here'); }); if (n) n.classList.add('drop-here'); };
+    pane.addEventListener('dragover', e => {
+      if (!drag) return;
+      const n = drag.layer ? rowFor(e) : doc() !== drag.from ? pane : null; mark(n);
+      if (n) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }
+    });
+    pane.addEventListener('dragleave', e => { if (drag && !pane.contains(e.relatedTarget)) mark(null); });
+    pane.addEventListener('drop', e => {
+      if (!drag) return;
+      const { from, hashes, layer } = drag, row = layer && rowFor(e), to = doc(); e.preventDefault(); endDrag();
+      if (layer) { if (row) copyLayer(from, to, layer, +row.dataset.h); } else if (to !== from) copyObjects(from, to, hashes);
+    });
   });
-  tw.addEventListener('dblclick', e => {
-    const td = e.target.closest('td.name'); const tr = e.target.closest('tr[data-h]');
-    if (tr && state.objects.get(+tr.dataset.h) instanceof K.KProgram) run('editProgram');
-    else if (tr && state.objects.get(+tr.dataset.h) instanceof K.KKeymap) run('editKeymap');
-    else if (td && tr) startInlineRename(+tr.dataset.h);
-    else if (tr) { const o = state.objects.get(+tr.dataset.h); if (o instanceof K.KSample) run('play'); }
-  });
+  function endDrag() { drag = null; document.body.classList.remove('drag-layer', 'drag-objects'); $$('.drop-here').forEach(x => x.classList.remove('drop-here')); }
+  document.addEventListener('dragend', endDrag);
 
   document.addEventListener('keydown', e => {
     if ($('#dlg').open) return;
@@ -1103,22 +1268,24 @@
     if (e.key === 'Enter') { e.preventDefault(); run('rename'); return; }
     if (e.key === ' ') { e.preventDefault(); run('play'); return; }
     if (e.key === 'Escape') { stopAudio(); return; }
+    if (split() && !mod && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && state.sel.size === 1) {
+      const h = [...state.sel][0]; if (hasLayers(state.objects.get(h))) { e.preventDefault(); showLayers(state, h, e.key === 'ArrowRight'); } return;
+    }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      const ids = rowsCache.map(o => o.hash); if (!ids.length) return;
+      e.preventDefault(); state.layer = null;
+      const ids = state.rows.map(o => o.hash); if (!ids.length) return;
       let i = ids.indexOf(state.focusHash); i = i < 0 ? (e.key === 'ArrowDown' ? 0 : ids.length - 1) : Math.max(0, Math.min(ids.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)));
       const h = ids[i];
       if (e.shiftKey && state.anchor !== null) { const a = ids.indexOf(state.anchor); state.sel = new Set(ids.slice(Math.min(a, i), Math.max(a, i) + 1)); state.focusHash = h; update(); scrollToHash(h); }
       else select([h]);
     }
   });
-  $('#search').addEventListener('input', e => { state.search = e.target.value; renderTable(); });
 
   // drag & drop
   let dragDepth = 0;
   window.addEventListener('dragenter', e => { if ([...e.dataTransfer.types].includes('Files')) { dragDepth++; $('#dropzone').classList.add('show'); e.preventDefault(); } });
   window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('#dropzone').classList.remove('show'); } });
-  window.addEventListener('dragover', e => e.preventDefault());
+  window.addEventListener('dragover', e => { if (!drag) e.preventDefault(); });
   window.addEventListener('drop', async e => {
     e.preventDefault(); dragDepth = 0; $('#dropzone').classList.remove('show');
     const files = [];
@@ -1127,6 +1294,7 @@
       files.push({ name: f.name, path, data: new Uint8Array(await f.arrayBuffer()) });
     }
     if (!files.length) return;
+    const pane = e.target.closest && e.target.closest('.listpane'), d = pane && docs[pane.id === 'listpane2' ? 1 : 0]; if (d && !activate(d)) return;
     const hasKrz = files.some(f => K.detectKind(f.data) === 'krz');
     if (hasKrz && !state.objects.size && !state.path) openFiles(files);
     else importFiles(files);
@@ -1138,13 +1306,13 @@
     native.onMenu(cmd => run(cmd));
     native.onOpenFiles(async files => { if (await askSaveChanges('opening another file')) openFiles(files); });
     native.onImportFiles(files => importFiles(files));
-    native.onCloseRequest(async () => { native.closeReply(await askSaveChanges('closing')); });
+    native.onCloseRequest(async () => { native.closeReply(await askSaveAll('closing')); });
   } else {
     buildMenubar();
-    window.addEventListener('beforeunload', e => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+    window.addEventListener('beforeunload', e => { if (docs.some(dirty)) { e.preventDefault(); e.returnValue = ''; } });
   }
 
   // expose for automated tests
-  window.kf = { state, run, commands, openFiles, importFiles, K, editor, keymapEditor, live };
+  window.kf = { get state() { return state; }, docs, activate, run, commands, openFiles, importFiles, K, editor, keymapEditor, live };
   update();
 })();
