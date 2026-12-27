@@ -331,7 +331,7 @@
     const isBlack = i => [1, 3, 6, 8, 10].includes(i % 12);
     let whites = 0; for (let i = 0; i < n; i++) if (!isBlack(i)) whites++;
     const ww = 100 / whites;
-    const colors = new Map(); const palette = ['#13896b', '#2a6fc4', '#c07a12', '#7a4fd0', '#c03a7c', '#5c8a1a', '#b5462a', '#1f8fa6'];
+    const colors = new Map(); const palette = ['#13896b', '#8c5a3c', '#c07a12', '#7a4fd0', '#c03a7c', '#5c8a1a', '#b5462a', '#1f8fa6'];
     const colorFor = (e) => { if ((k.method & 1) && e.ss === 0) return null; const s = k.entrySample(e); const key = s.sid + ':' + s.ss; if (!colors.has(key)) colors.set(key, palette[colors.size % palette.length]); return colors.get(key); };
     let html = '', wi = 0;
     for (let i = 0; i < n; i++) {
