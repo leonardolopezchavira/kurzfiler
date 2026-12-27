@@ -48,7 +48,14 @@ const ok = (name, cond, info) => { console.log((cond ? '  ok   ' : '  FAIL ') + 
   ok('filter frequency typed in Hz', (await input('Coarse').inputValue()).startsWith('D6'), await input('Coarse').inputValue());
   await page.locator('.pe-row:has(.pe-label:text-is("Source 1")) select').first().selectOption('121');
   await input('Depth').fill('2400'); await page.keyboard.press('Enter');
+  ok('the sliders are long enough to drag', await page.$$eval('.pe-page input[type=range]', l => Math.min(...l.map(n => n.clientWidth))) >= 90);
   await shot('3-algorithm');
+  await page.waitForSelector('#pe-g34 circle');
+  ok('the envelope that controls the block is shown', !(await page.isVisible('#pe-g33')) && (await page.textContent('.pe-title.env')).includes('controls F1 Frequency'));
+  await page.locator('#pe-g34').scrollIntoViewIfNeeded();
+  const d0 = await page.evaluate(() => K2P.get(kf.state.objects.get(kf.editor.hash()), 0, K2P.envelopeFields(34).points[0].time)), a1 = await page.locator('#pe-g34 circle').first().boundingBox();
+  await page.mouse.move(a1.x + a1.width / 2, a1.y + a1.height / 2); await page.mouse.down(); await page.mouse.move(a1.x + 40, a1.y - 5); await page.mouse.up();
+  ok('and can be changed there', await page.evaluate(() => K2P.get(kf.state.objects.get(kf.editor.hash()), 0, K2P.envelopeFields(34).points[0].time)) > d0);
   await page.click('[data-block="3"]'); await page.selectOption('#pe-fn', '73');
   ok('each block shows its own function', await page.inputValue('#pe-fn') === '73');
   await page.click('#pe-alg-all'); await shot('4-all-algorithms');
@@ -72,6 +79,8 @@ const ok = (name, cond, info) => { console.log((cond ? '  ok   ' : '  FAIL ') + 
   await page.mouse.move(a2.x + a2.width / 2, a2.y + a2.height / 2); await page.mouse.down(); await page.mouse.move(a2.x + a2.width / 2, a2.y + 30); await page.mouse.up();
   y = await ys();
   ok('dragging one makes it take part', y[1] > y[0] && y[2] === y[1] && await page.locator('input[aria-label="Att2 time"]').first().inputValue() === '0.02s', y);
+  await page.click('[data-pick="34"]');
+  ok('another envelope can be chosen', await page.isVisible('#pe-g34') && !(await page.isVisible('#pe-g33')) && (await page.textContent('[data-pick="34"]')).includes('controls F1 Frequency') && (await page.textContent('[data-pick="35"]')).includes('not used'));
   await shot('5-envelopes');
   await page.click('[data-tab=mod]'); await page.locator('.pe-card:has(h4:text-is("LFO1")) select').first().selectOption('5'); await shot('6-modulators');
   await page.click('[data-tab=out]'); await shot('7-output');
@@ -85,6 +94,10 @@ const ok = (name, cond, info) => { console.log((cond ? '  ok   ' : '  FAIL ') + 
   await page.locator('.pe-row:has(.pe-label:text-is("Globals")) input').setChecked(true, { force: true });
   ok('Globals shows the global modulators', await page.isVisible('h4:text-is("GLFO2")'));
   await shot('8-program');
+
+  await page.click('#tb-more');
+  ok('the arrow beside Save shows the other places', await page.isVisible('.savebox [data-cmd=saveToSynth]') && await page.isVisible('.savebox [data-cmd=saveAs]') && await page.textContent('#tb-save') === 'Save to File');
+  await page.keyboard.press('Escape'); ok('Escape closes only that menu', !(await page.isVisible('.savebox .menu')) && await page.isVisible('#editor'));
 
   // save, open again, compare
   const [dl] = await Promise.all([page.waitForEvent('download'), (async () => { await page.evaluate(() => { void kf.run('saveAs'); }); await page.check('input[value=krz]'); await page.click('#dlg-buttons .primary'); })()]);

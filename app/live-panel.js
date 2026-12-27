@@ -357,7 +357,7 @@
       }
       return detail || 'Play the program on your K2000 while you edit it.';
     }
-    el.innerHTML = `<button class="btn small" type="button" data-cmd="live" id="lv-main"></button><button class="btn small" type="button" data-cmd="saveToSynth" id="lv-save">Save to K2000…</button><i class="lv-dot"></i><span id="lv-text" role="status"></span><span id="lv-missing"></span><span class="tb-flex"></span>
+    el.innerHTML = `<i class="lv-dot"></i><span id="lv-text" role="status"></span><button class="btn small" type="button" data-cmd="live" id="lv-main"></button><span id="lv-missing"></span><span class="tb-flex"></span>
       <button class="btn small" type="button" id="lv-hold"></button><input type="text" class="pe-val" id="lv-note" aria-label="Note" spellcheck="false" autocomplete="off">
       <label class="lv-repeat"><input type="checkbox" id="lv-repeat"> Play after each change</label><button class="btn small" type="button" data-cmd="midiSettings">MIDI Settings…</button>`;
     function render() {
@@ -365,7 +365,7 @@
       el.dataset.state = on ? state : state === 'stopped' ? 'stopped' : 'off';
       $('#lv-main', el).textContent = on ? 'Stop' : 'Hear on K2000';
       $('#lv-main', el).classList.toggle('primary', !on);
-      $('#lv-main', el).disabled = !!busy; $('#lv-save', el).disabled = !!busy;
+      $('#lv-main', el).disabled = !!busy;
       const t = $('#lv-text', el), text = statusText(); if (t.textContent !== text) { t.textContent = text; t.title = text; }
       const m = $('#lv-missing', el); m.hidden = !missing.length;
       m.innerHTML = missing.length ? `<button class="btn small" type="button" id="lv-why">${missing.length === 1 ? '1 object does' : missing.length + ' objects do'} not match…</button>` : '';

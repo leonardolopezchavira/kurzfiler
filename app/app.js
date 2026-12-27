@@ -121,8 +121,8 @@
   }
 
   // ------------------------------------------------------------------ table model
-  const TYPE_COLORS = { 36: 'var(--t-program)', 37: 'var(--t-keymap)', 38: 'var(--t-sample)', 41: 'var(--t-setup)', 44: 'var(--t-studio)' };
-  const typeColor = t => TYPE_COLORS[t] || 'var(--t-other)';
+  /** programs, keymaps and samples have their letter; all other types share one */
+  const typeMark = t => `<i class="mark" aria-hidden="true">${{ 36: 'P', 37: 'K', 38: 'S', all: 'A' }[t] || 'O'}</i>`;
   const sizeCache = new WeakMap();
   const sizeOf = o => { let s = sizeCache.get(o); if (s === undefined) { s = o.size(); sizeCache.set(o, s); } return s; };
   function visibleRows() {
@@ -155,11 +155,12 @@
     const all = objList();
     const counts = { all: all.length, program: 0, keymap: 0, sample: 0, other: 0 };
     for (const o of all) { if (o.type === 36) counts.program++; else if (o.type === 37) counts.keymap++; else if (o.type === 38) counts.sample++; else counts.other++; }
-    const items = [['all', 'All Objects', 'var(--muted)'], ['program', 'Programs', typeColor(36)], ['keymap', 'Keymaps', typeColor(37)], ['sample', 'Samples', typeColor(38)], ['other', 'Other', typeColor(0)]];
+    const items = [['all', 'All Objects', 'all'], ['program', 'Programs', 36], ['keymap', 'Keymaps', 37], ['sample', 'Samples', 38], ['other', 'Other', 0]];
     $('#typelist').innerHTML = items.map(([k, label, c]) =>
-      `<li data-filter="${k}" class="${state.filter === k ? 'on' : ''}"><span class="dot" style="background:${c}"></span>${label}<span class="n">${counts[k]}</span></li>`).join('');
-    const fm = { fill: ['Fill', 'New objects get the first free numbers from ' + settings.fillStart + '.'], append: ['Append', 'Objects keep their numbers, or move to the next free one.'], merge: ['Merge', 'Objects keep their numbers and replace existing ones.'] }[settings.fillMode];
-    $('#fillbox').innerHTML = `<b>${fm[0]}</b><small>${fm[1]}</small>`;
+      `<li data-filter="${k}" class="${state.filter === k ? 'on' : ''}">${typeMark(c)}${label}<span class="n">${counts[k]}</span></li>`).join('');
+    $('#list-title').textContent = items.find(i => i[0] === state.filter)[1];
+    const fm = { fill: ['Fill, from ' + settings.fillStart, 'New objects get the first free numbers from ' + settings.fillStart + '.'], append: ['Append', 'Objects keep their numbers, or move to the next free one.'], merge: ['Merge', 'Objects keep their numbers and replace existing ones.'] }[settings.fillMode];
+    $('#fillbox').textContent = fm[0]; $('#fillbox').title = fm[1];
     let pram = 0, ram = 0;
     for (const o of all) { pram += sizeOf(o); if (o instanceof K.KSample) ram += o.ramSize(); }
     $('#lcd-pram').textContent = fmtBytes(pram);
@@ -179,7 +180,7 @@
     $$('#objects th').forEach(th => { const on = th.dataset.sort === state.sort.col; th.classList.toggle('sorted', on); th.classList.toggle('desc', on && state.sort.dir < 0); });
     const html = [];
     for (const o of rows) {
-      html.push(`<tr data-h="${o.hash}" class="${state.sel.has(o.hash) ? 'sel' : ''}"><td class="id">${o.id}</td><td><span class="tag"><i style="background:${typeColor(o.type)}"></i>${o.typeName}</span></td><td class="name">${esc(o.name)}</td><td class="info">${esc(o.description())}</td><td class="size">${sizeOf(o).toLocaleString()}</td></tr>`);
+      html.push(`<tr data-h="${o.hash}" class="${state.sel.has(o.hash) ? 'sel' : ''}"><td class="id">${o.id}</td><td><span class="tag">${typeMark(o.type)}${o.typeName}</span></td><td class="name">${esc(o.name)}</td><td class="info">${esc(o.description())}</td><td class="size">${sizeOf(o).toLocaleString()}</td></tr>`);
     }
     $('#rows').innerHTML = html.join('');
     $('#empty').classList.toggle('show', state.objects.size === 0);
@@ -187,9 +188,11 @@
   }
   function renderStatus() {
     const name = state.path ? baseName(state.path) : (state.name || 'Untitled');
-    $('#st-file').innerHTML = (dirty() ? '<span class="dirty-dot">●</span> ' : '') + esc(name) + (state.format !== 'raw' ? ' · ' + K.FORMATS[state.format].label : '');
+    $('#st-file').textContent = name; $('#st-file').title = state.path || name;
+    $('#st-dirty').hidden = !dirty();
+    $('#tb-save').textContent = toSynth() ? 'Save to K2000…' : 'Save to File';
     const n = state.sel.size;
-    $('#st-sel').textContent = n ? n + ' of ' + state.objects.size + ' selected' : state.objects.size + ' objects';
+    $('#st-sel').textContent = n ? n + ' of ' + state.objects.size + ' selected' : '';
     host.title({ title: name, path: state.path, dirty: dirty() });
   }
   function scrollToHash(h) {
@@ -211,7 +214,7 @@
         return;
       }
       const bytes = sel.reduce((a, o) => a + sizeOf(o), 0), ram = sel.reduce((a, o) => a + (o.ramSize ? o.ramSize() : 0), 0);
-      el.innerHTML = `<div class="insp-head"><div class="insp-badge" style="background:var(--accent)">${sel.length}</div><div><div class="insp-title">${sel.length} objects selected</div><div class="insp-sub">${fmtBytes(bytes)} program RAM · ${fmtBytes(ram)} sample RAM</div></div></div>
+      el.innerHTML = `<div class="insp-head"><div><div class="insp-title">${sel.length} objects selected</div><div class="insp-sub">${fmtBytes(bytes)} program RAM · ${fmtBytes(ram)} sample RAM</div></div></div>
         <div class="card"><h4>Actions</h4><div class="actions">${actionButtons()}</div></div>`;
       return;
     }
@@ -220,7 +223,7 @@
     if (inspectorKey && inspectorKey.obj === o) { refreshActions(); return; }
     inspectorKey = { obj: o };
     veloTab = 0; subSound = 0;
-    const head = `<div class="insp-head"><div class="insp-badge" style="background:${typeColor(o.type)}">${o.typeName[0]}</div><div><div class="insp-title">${esc(o.name) || '<i>unnamed</i>'}</div><div class="insp-sub">${o.typeName} ${o.id} · ${sizeOf(o).toLocaleString()} bytes</div></div></div>`;
+    const head = `<div class="insp-head"><div><div class="insp-title">${esc(o.name) || '<i>unnamed</i>'}</div><div class="insp-sub">${o.typeName} ${o.id} · ${sizeOf(o).toLocaleString()} bytes</div></div></div>` + (isEnabled('editProgram') ? '<button class="btn edit" data-cmd="editProgram">Edit Program</button>' : '');
     let body = '';
     if (o instanceof K.KSample) body = sampleInspector(o);
     else if (o instanceof K.KKeymap) body = keymapInspector(o);
@@ -234,14 +237,14 @@
   function refreshActions() { const a = $('#insp-actions'); if (a) a.innerHTML = actionButtons(); }
   function actionButtons() {
     const b = (cmd, label) => commands[cmd].enabled() ? `<button class="btn small" data-cmd="${cmd}">${label}</button>` : '';
-    return [b('editProgram', 'Edit Program'), b('rename', 'Rename…'), b('duplicateProgram', 'Duplicate Program'), b('setRoot', 'Set Root Key…'), b('guessRoot', 'Guess Root'), b('newInstrument', 'New Instrument…'), b('newDrumset', 'New Drumset…'),
+    return [b('rename', 'Rename…'), b('duplicateProgram', 'Duplicate Program'), b('setRoot', 'Set Root Key…'), b('guessRoot', 'Guess Root'), b('newInstrument', 'New Instrument…'), b('newDrumset', 'New Drumset…'),
       b('compact', 'Compact Keymap'), b('velosplit', 'Velocity Split…'), b('selectDependants', 'Select Dependants'), b('selectUsers', 'Select Users'),
       b('exportWav', 'Export WAV…'), b('saveSelected', 'Save Selected…'), b('delete', 'Delete')].join('');
   }
   function linkItem(h, extra) {
     const o = state.objects.get(h);
     if (!o) return `<li><span class="missing">${K.typeName(h)} ${K.hashID(h)} — not in this file</span>${extra ? '<span class="r">' + extra + '</span>' : ''}</li>`;
-    return `<li><span class="tag"><i style="background:${typeColor(o.type)}"></i></span><a data-goto="${h}">${o.id} ${esc(o.name)}</a><span class="r">${extra || esc(o.description())}</span></li>`;
+    return `<li>${typeMark(o.type)}<a data-goto="${h}">${o.id} ${esc(o.name)}</a><span class="r">${extra || esc(o.description())}</span></li>`;
   }
   function usersCard(o) {
     const u = K.users(state.objects, o.hash);
@@ -368,6 +371,7 @@
 
   // ------------------------------------------------------------------ program editor
   const editor = window.createProgramEditor($('#editor'), {
+    head: $('.tb-edit'),
     objects: () => state.objects, change, toast: (...a) => toast(...a), dialog: (...a) => dialog(...a),
     rename: (h, name) => renameObjects([[h, name]]), synthName: (type, id) => live.nameOf(type, id),
     closed: () => { update(); if (state.focusHash !== null) scrollToHash(state.focusHash); $('#tablewrap').focus(); }
@@ -499,9 +503,11 @@
     }
     if (errors.length) toast(errors.join('  •  '), true);
   }
+  /** true for a document with programs from the K2000 */
+  const toSynth = () => live.fromSynth() && objList().every(o => o instanceof K.KProgram);
   /** programs from the K2000 go back there, or where the user wants; other documents are files */
   async function doSave(all) {
-    if (live.fromSynth() && objList().every(o => o instanceof K.KProgram)) return saveSynthPrograms(all);
+    if (toSynth()) return saveSynthPrograms(all);
     if (!state.path) return doSaveAs();
     return writeDoc(state.path, state.format);
   }
@@ -565,7 +571,7 @@
         state.sel.clear(); update();
       }
     },
-    save: { enabled: () => state.objects.size > 0 || dirty(), run: () => doSave() },
+    save: { enabled: () => (state.objects.size > 0 || dirty()) && !(live.busy() && toSynth()), run: () => doSave() },
     saveAs: { enabled: () => state.objects.size > 0, run: doSaveAs },
     saveSelected: {
       enabled: () => state.sel.size > 0, run: async () => {
@@ -778,14 +784,15 @@
       }
     },
     about: {
-      enabled: () => true, run: () => alertBox('About KurzFiler', `<div class="about"><div class="empty-mark">K</div><b style="font-size:16px">KurzFiler for macOS</b><br><small>Version 2.1 · native Apple Silicon</small>
+      enabled: () => true, run: () => alertBox('About KurzFiler', `<div class="about"><div class="empty-mark">K</div><b style="font-size:16px">KurzFiler for macOS</b><br><small>Version 2.2 · native Apple Silicon</small>
         <p>KurzFiler is a file manager for the Kurzweil K2000, K2500 and K2600 instruments. It also edits K2000 programs.</p>
         <p><small>It is a new version of KurzFiler by Marc Halbrügge and Sven Thoennissen (2001–2008).<br>Free software under the GNU General Public License, version 3 or later.</small></p></div>`)
     },
     help: {
       enabled: () => true, run: () => alertBox('KurzFiler Help', `<dl class="stat" style="grid-template-columns:auto 1fr">
         <dt>Open</dt><dd style="text-align:left">Open a .krz, .k25 or .k26 file. To join files, select more than one.</dd>
-        <dt>Open from K2000</dt><dd style="text-align:left">Shows the programs from 200 thru 999 in your K2000. Select one to edit it. Then click Save to save it in the K2000 or in a file.</dd>
+        <dt>Open from K2000</dt><dd style="text-align:left">Shows the programs from 200 thru 999 in your K2000. Select one to edit it. Then click Save to K2000 to save it in the K2000 or in a file.</dd>
+        <dt>Save</dt><dd style="text-align:left">The Save button is at the top right. Click the arrow adjacent to it to see the other save functions.</dd>
         <dt>Import</dt><dd style="text-align:left">Adds WAV, AIFF or IFF audio as samples, or adds the objects of other Kurzweil files. The Fill Mode sets the numbers.</dd>
         <dt>Edit Program</dt><dd style="text-align:left">Double-click a K2000 program. Drag a slider, or type a value and push Return. Push an arrow key to change a value by one step. Hold Shift to change it by 10 steps. Push Esc to close the editor.</dd>
         <dt>New Program</dt><dd style="text-align:left">Makes a program with one layer that plays keymap 1, and opens it.</dd>
@@ -884,6 +891,7 @@
     const states = {};
     for (const k in commands) states[k] = isEnabled(k);
     $$('[data-cmd]').forEach(b => { if (b.tagName === 'BUTTON') b.disabled = !states[b.dataset.cmd]; });
+    $('#tb-more').disabled = !states.saveToSynth && !states.saveAs;
     host.menu(states);
     refreshActions();
   }
@@ -909,6 +917,10 @@
   }
 
   // ------------------------------------------------------------------ events
+  const saveMenu = on => { $('#savebox').classList.toggle('open', on); $('#tb-more').setAttribute('aria-expanded', on); };
+  $('#tb-more').addEventListener('click', e => { e.stopPropagation(); saveMenu(!$('#savebox').classList.contains('open')); });
+  $('#savebox').addEventListener('keydown', e => { if (e.key === 'Escape' && $('#savebox').classList.contains('open')) { e.stopPropagation(); saveMenu(false); $('#tb-more').focus(); } });
+  document.addEventListener('click', () => saveMenu(false));
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-cmd]');
     if (b && !b.disabled) { run(b.dataset.cmd); return; }

@@ -105,7 +105,7 @@ You can edit a program that is in your K2000 but not on your Mac. This function 
 4. Select a program. To select more than one program, hold the Command key.
 5. Click **Open**.
 6. Edit the program. To hear the changes, click **Hear on K2000**.
-7. Click **Save**, or click **Save to K2000** below the editor.
+7. Click **Save to K2000** at the top right.
 8. Select one of these functions:
    - **To a new program number**: KurzFiler saves the program with a free number. The initial program does not change.
    - **Replace program**: The new version replaces the initial program.

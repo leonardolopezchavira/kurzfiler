@@ -9,10 +9,10 @@
   const LETTER = { 3: 'Upper', 4: 'Lower' };
 
   /**
-   * host: { objects(): Map, change(label, fn, mergeKey), dialog, toast, rename(hash, name), closed(), synthName(type, id) }
+   * host: { head: the part of the top bar with the number and the name, objects(): Map, change(label, fn, mergeKey), dialog, toast, rename(hash, name), closed(), synthName(type, id) }
    */
   window.createProgramEditor = function (el, host) {
-    let hash = null, layer = 0, tab = 'layer', block = 1, signature = null;
+    let hash = null, layer = 0, tab = 'layer', block = 1, envTag = P.SEG.AMPENV, signature = null;
     let controls = new Map();   // control key -> { layer, fd }
     let graphs = [];            // functions that draw the parts that follow the values
     let gesture = 0;            // edits of one slider or graph drag share one undo step
@@ -20,6 +20,8 @@
     const program = () => host.objects().get(hash);
     const isOpen = () => hash !== null;
     const read = (l, fd) => P.get(program(), l, fd);
+    const nameField = $('#pe-name', host.head);
+    const mine = n => !!n && (el.contains(n) || n === nameField);
 
     // ---------------------------------------------------------------- changes
     function apply(label, fn, mergeKey) {
@@ -88,8 +90,18 @@
       return `<span class="pe-num"><input type="range" ${a} min="${lo}" max="${hi}" value="${v}" style="--filled:${filled(v, lo, hi)}" tabindex="-1"><input type="text" class="pe-val" ${a} value="${esc(P.text(fd, v))}" spellcheck="false" autocomplete="off"></span>`;
     }
     const row = (l, fd, note) => `<div class="pe-row" ${fd.hint ? `title="${esc(fd.hint)}"` : ''}><span class="pe-label">${esc(fd.label)}${note ? `<small>${esc(note)}</small>` : ''}</span>${control(l, fd)}</div>`;
-    const rows = (l, fds) => fds.filter(fd => fd.when !== 'stereo' || read(l, P.LAYER_FIELDS.keymap[1]) === 1).map(fd => row(l, fd)).join('');
-    const card = (title, body, cls) => `<section class="pe-card ${cls || ''}">${title ? `<h4>${title}</h4>` : ''}${body}</section>`;
+    /** a source and the depth that belongs to it, in one row */
+    const pair = (l, a, b) => `<div class="pe-row pair"><span class="pe-label">${esc(a.label)}</span>${control(l, a)}<span class="pe-label">${esc(b.label.replace(' depth', ''))}</span>${control(l, b)}</div>`;
+    const MODULATION = ['Source 1', 'Depth', 'Source 2', 'Depth control', 'Minimum depth', 'Maximum depth'];
+    function rows(l, fds) {
+      const list = fds.filter(fd => fd.when !== 'stereo' || read(l, P.LAYER_FIELDS.keymap[1]) === 1);
+      const at = list.findIndex((fd, i) => MODULATION.every((t, k) => list[i + k] && list[i + k].label === t));
+      const plain = x => x.map(fd => row(l, fd)).join('');
+      if (at < 0) return plain(list);
+      const [src1, depth, src2, by, min, max] = list.slice(at, at + 6);
+      return plain(list.slice(0, at)) + '<div class="pe-sub">Modulation</div>' + pair(l, src1, depth) + pair(l, src2, min) + pair(l, by, max) + plain(list.slice(at + 6));
+    }
+    const card = (title, body, cls, side) => `<section class="pe-card ${cls || ''}">${title ? `<div class="pe-title"><h4>${title}</h4>${side || ''}</div>` : ''}${body}</section>`;
 
     /** write the current values into the controls that are already on the page */
     function syncValues() {
@@ -147,65 +159,110 @@
       controls.set('alg', null);
       const names = Object.keys(P.ALGORITHMS).map(Number);
       const known = names.includes(alg);
-      let html = `<div class="pe-alg"><label>Algorithm <select id="pe-alg">${known ? '' : `<option value="${alg}" selected>${alg} (unknown)</option>`}${names.map(n => `<option value="${n}" ${n === alg ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-        <button class="btn small" type="button" id="pe-alg-all">Show All…</button><span class="hint">${P.DOUBLE_OUTPUT.has(alg) ? 'Two outputs' : 'One output'}${P.usesKeymap(alg) ? '' : ' · does not use the keymap'}</span></div>`;
-      if (!bl) return html + `<p class="hint">This layer has an algorithm number that the K2000 does not list. It is kept as it is until you choose another one.</p>`;
+      const top = fn => `<div class="pe-alg"><label><h4>Algorithm</h4> <select id="pe-alg">${known ? '' : `<option value="${alg}" selected>${alg} (unknown)</option>`}${names.map(n => `<option value="${n}" ${n === alg ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <button class="btn small" type="button" id="pe-alg-all">Show All…</button><span class="hint">${P.DOUBLE_OUTPUT.has(alg) ? 'Two outputs' : 'One output'}${P.usesKeymap(alg) ? '' : ' · does not use the keymap'}</span><span class="tb-flex"></span>${fn}</div>`;
+      if (!bl) return top('') + `<p class="hint">This layer has an algorithm number that the K2000 does not list. It is kept as it is until you choose another one.</p>`;
       if (!bl.some(b => b.block === block)) block = bl[0].block;
-      html += `<div class="pe-chain" id="pe-chain">${algorithmDiagram(alg, bl, true)}</div>
-        <p class="hint">Click a block to change it. The Musician's Guide shows how the blocks of each algorithm are wired.</p>`;
       const b = bl.find(x => x.block === block);
       const opts = b.choices.includes(b.code) ? b.choices : [b.code].concat(b.choices);
-      html += `<div class="pe-fn"><label>Function in F${b.block}${b.width > 1 ? '–F' + (b.block + b.width - 1) : ''} <select id="pe-fn">${opts.map(c => `<option value="${c}" ${c === b.code ? 'selected' : ''}>${esc(P.functionName(c))}</option>`).join('')}</select></label></div>`;
-      html += b.pages.length ? `<div class="pe-grid three">${b.pages.map(g => card(`F${g.block} ${P.PAGE_NAMES[g.page]}`, rows(layer, P.inputFields(g.block, g.page)))).join('')}</div>` : '<p class="hint">This block does nothing, so it has no settings.</p>';
-      return html;
+      let html = top(`<label class="pe-fn">Function in F${b.block}${b.width > 1 ? '–F' + (b.block + b.width - 1) : ''} <select id="pe-fn">${opts.map(c => `<option value="${c}" ${c === b.code ? 'selected' : ''}>${esc(P.functionName(c))}</option>`).join('')}</select></label>`);
+      html += `<div class="pe-chain" id="pe-chain" title="Click a block to change it. The Musician's Guide shows how the blocks of each algorithm are wired.">${algorithmDiagram(alg, bl, true)}</div>`;
+      if (!b.pages.length) return html + '<p class="hint">This block does nothing, so it has no settings.</p>';
+      html += `<div class="pe-grid">${b.pages.map(g => {
+        const all = P.inputFields(g.block, g.page), pad = all.find(fd => fd.label === 'Pad');
+        return card(`F${g.block} ${P.PAGE_NAMES[g.page]}`, rows(layer, all.filter(fd => fd !== pad)), '', pad ? `<div class="pe-row pad"><span class="pe-label">Pad</span>${control(layer, pad)}</div>` : '');
+      }).join('')}</div>`;
+      // the envelopes that control this block can be changed here too
+      const uses = envelopeUses(blockSets([b]));
+      return html + EV.filter(([, name]) => uses.has(name)).map(([tag, name]) => `<div class="pe-title env"><h4>${name}</h4><span class="hint">controls ${esc(listText(uses.get(name)))}</span></div>${graphHTML(tag, 'low', true)}`).join('');
     }
 
     // ---- envelopes
     const EV = [[P.SEG.AMPENV, 'AMPENV'], [P.SEG.ENV2, 'ENV2'], [P.SEG.ENV3, 'ENV3']];
-    const NATURAL = 1, GW = 700, GH = 150, PAD = 12;
+    const NATURAL = 1, SIDE = 16, TOP = 28, BOTTOM = 20;
+    const isNatural = tag => tag === P.SEG.AMPENV && read(layer, P.ENV_MODE) === NATURAL;
+    const listText = l => l.length > 3 ? l.slice(0, 2).join(', ') + ' and ' + (l.length - 2) + ' more' : l.length > 1 ? l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1] : l[0];
+    const blockSets = bl => bl.flatMap(b => b.pages.map(g => [`F${g.block} ${P.PAGE_NAMES[g.page]}`, P.inputFields(g.block, g.page)]));
+    /** which of the settings [[title, fields], ...] have an envelope as their source: name of the envelope -> titles */
+    function envelopeUses(sets) {
+      const uses = new Map();
+      for (const [title, fields] of sets) for (const fd of fields) {
+        if (fd.kind !== 'source') continue;
+        const name = P.sourceName(read(layer, fd)); if (!EV.some(e => e[1] === name)) continue;
+        const l = uses.get(name) || []; if (!l.includes(title)) l.push(title); uses.set(name, l);
+      }
+      return uses;
+    }
+    function layerSets() {
+      const F = P.LAYER_FIELDS, shared = globalsOn();
+      return [...(P.usesKeymap(read(layer, P.ALGORITHM)) ? [['Pitch', F.pitch]] : []), ...blockSets(P.blocks(program(), layer) || []), ['the crossfade', F.crossfade], ['the alternative start', F.keymap], ['the layer delay', F.playing], ['the layer enable', F.enable],
+        ...P.modulators(false).filter(m => !(shared && m.shared)).map(m => [m.name, m.fields]), ...P.ENVCTL_FIELDS.map(c => [c.name + ' control', c.fields])];
+    }
     /** attack segments 2 and 3 do nothing while their time is 0 (Musician's Guide, page 6-26) */
     const skipped = (q, i) => (i === 1 || i === 2) && read(layer, q.time) === 0;
-    function envGeometry(tag) {
+    function envGeometry(tag, w, h) {
+      const small = h < 80, side = small ? 4 : SIDE, over = small ? 5 : TOP, under = small ? 5 : BOTTOM;
       const e = P.envelopeFields(tag), amp = tag === P.SEG.AMPENV, top = amp ? 150 : 100, low = amp ? 0 : -100;
-      const y = v => PAD + (GH - 2 * PAD) * (top - Math.max(low, Math.min(top, v))) / (top - low);
+      const y = v => over + (h - over - under) * (top - Math.max(low, Math.min(top, v))) / (top - low);
       const width = raw => 12 + Math.sqrt(Math.max(0, raw)) * 5; // the scale of the times is already close to logarithmic
-      const w = e.points.map(q => width(read(layer, q.time))), hold = 50, sum = w.reduce((a, b) => a + b, 0) + hold, k = Math.min(2.2, (GW - 2 * PAD) / sum);
-      let x = PAD; const pts = [];
+      const ws = e.points.map(q => width(read(layer, q.time))), hold = 50, sum = ws.reduce((a, b) => a + b, 0) + hold, k = Math.min(w / 240, (w - 2 * side) / sum);
+      let x = side; const pts = [];
       let level = 0;
       e.points.forEach((q, i) => {
         if (i === 4) x += hold * k;
-        x += w[i] * k;
+        x += ws[i] * k;
         const off = skipped(q, i); // the envelope goes on from the level before it
         if (!off) level = q.level ? read(layer, q.level) : 0;
         pts.push({ x, y: y(level), level, off, q });
       });
-      return { e, y, pts, amp, holdX: [pts[3].x, pts[3].x + hold * k] };
+      return { y, pts, side, holdX: [pts[3].x, pts[3].x + hold * k] };
     }
-    function envGraph(tag) {
-      const { y, pts, holdX } = envGeometry(tag), zero = y(0);
-      const line = [[PAD, zero], ...pts.slice(0, 4).map(q => [q.x, q.y]), [holdX[1], pts[3].y], ...pts.slice(4).map(q => [q.x, q.y])];
+    function envGraph(tag, w, h, values) {
+      const { y, pts, side, holdX } = envGeometry(tag, w, h), zero = y(0).toFixed(1), small = h < 80;
+      const line = [[side, y(0)], ...pts.slice(0, 4).map(q => [q.x, q.y]), [holdX[1], pts[3].y], ...pts.slice(4).map(q => [q.x, q.y])];
       const d = 'M' + line.map(q => q.map(n => n.toFixed(1)).join(' ')).join(' L');
-      return `<line class="zero" x1="0" x2="${GW}" y1="${zero}" y2="${zero}"/><rect class="hold" x="${holdX[0]}" width="${holdX[1] - holdX[0]}" y="0" height="${GH}"/><text x="${(holdX[0] + holdX[1]) / 2}" y="${GH - 4}">key held</text>
-        <path class="fill" d="${d} L${line[line.length - 1][0].toFixed(1)} ${zero} L${PAD} ${zero}Z"/><path class="line" d="${d}"/>${pts.map((q, i) => `<circle cx="${q.x.toFixed(1)}" cy="${q.y.toFixed(1)}" r="${q.off ? 4.5 : 6}" class="${q.off ? 'off' : ''}" data-point="${i}"><title>${q.q.name}${q.off ? ': no effect while its time is 0' : ''}</title></circle>`).join('')}`;
+      let html = `<rect class="hold" x="${holdX[0].toFixed(1)}" width="${(holdX[1] - holdX[0]).toFixed(1)}" y="0" height="${h}"/><line class="zero" x1="0" x2="${w}" y1="${zero}" y2="${zero}"/>
+        <path class="fill" d="${d} L${line[line.length - 1][0].toFixed(1)} ${zero} L${side} ${zero}Z"/><path class="line" d="${d}"/>`;
+      if (small) return html;
+      html += `<text x="${((holdX[0] + holdX[1]) / 2).toFixed(1)}" y="${h - 5}">key held</text>`;
+      let free = 0; // a name is left out if it would cover the one before it
+      pts.forEach((q, i) => {
+        if (!q.off) {
+          const next = pts.slice(i + 1).find(n => !n.off), room = next ? next.x - q.x : w - q.x;
+          const full = values && room > 150 && q.x > 75, t = q.q.name + (full ? ` ${P.text(q.q.time, read(layer, q.q.time))} ${q.level}%` : ''), half = full ? 62 : 15;
+          if (q.x - half >= free) { html += `<text x="${Math.min(q.x, w - half).toFixed(1)}" y="${(q.y - 13).toFixed(1)}">${t}</text>`; free = q.x + half + 4; }
+        }
+        html += `<circle cx="${q.x.toFixed(1)}" cy="${q.y.toFixed(1)}" r="${q.off ? 4.5 : 6}" class="${q.off ? 'off' : ''}" data-point="${i}"><title>${q.q.name}${q.off ? ': no effect while its time is 0' : ''}</title></circle>`;
+      });
+      return html;
+    }
+    /** the graph is drawn when it is on the page and its size is known */
+    function graphHTML(tag, cls, values) {
+      if (isNatural(tag)) return '<p class="hint">Natural uses the envelope that is stored with the sample. To draw your own, choose User on the Envelopes page.</p>';
+      graphs.push(() => { const g = $('#pe-g' + tag, el); if (g && g.clientWidth) g.innerHTML = envGraph(tag, g.clientWidth, g.clientHeight, values); });
+      return `<svg class="pe-graph ${cls}" id="pe-g${tag}" data-env="${tag}"></svg>`;
     }
     function envPage() {
-      const ctl = P.ENVCTL_FIELDS, natural = read(layer, P.ENV_MODE) === NATURAL;
-      const table = (tag) => {
-        const e = P.envelopeFields(tag), cell = fd => { const key = keyOf(layer, fd); controls.set(key, { layer, fd }); return `<input type="text" class="pe-val" data-f="${key}" aria-label="${esc(fd.label)}" value="${esc(P.text(fd, read(layer, fd)))}" spellcheck="false">`; };
-        return `<table class="pe-env"><tr><th></th>${e.points.map(q => `<th>${q.name}</th>`).join('')}<th>Loop, repeats</th></tr>
-          <tr><td>Time</td>${e.points.map(q => `<td>${cell(q.time)}</td>`).join('')}<td>${control(layer, e.loop)}</td></tr>
-          <tr><td>Level</td>${e.points.map(q => `<td>${q.level ? cell(q.level) : '0%'}</td>`).join('')}<td>${control(layer, e.count)}</td></tr></table>`;
+      const uses = envelopeUses(layerSets()), name = EV.find(e => e[0] === envTag)[1];
+      const about = n => { const l = (n === 'AMPENV' ? ['the volume'] : []).concat(uses.get(n) || []); return l.length ? 'controls ' + listText(l) : 'not used in this layer'; };
+      const pick = ([tag, n]) => {
+        graphs.push(() => { const g = $('#pe-t' + tag, el); if (g) g.innerHTML = isNatural(tag) ? '' : envGraph(tag, 130, 48); });
+        return `<button type="button" class="pe-pickenv ${tag === envTag ? 'on' : ''}" data-pick="${tag}" aria-pressed="${tag === envTag}"><span><b>${n}</b><small>${esc(about(n))}</small></span><svg class="pe-graph" id="pe-t${tag}" width="130" height="48" aria-hidden="true"></svg></button>`;
       };
-      return EV.map(([tag, name]) => {
-        const off = tag === P.SEG.AMPENV && natural;
-        if (!off) graphs.push(() => { const g = $('#pe-g' + tag, el); if (g) g.innerHTML = envGraph(tag); });
-        return card(name === 'AMPENV' ? 'Amplitude envelope (AMPENV)' : name, (tag === P.SEG.AMPENV ? row(layer, P.ENV_MODE) : '') + (off ? '<p class="hint">Natural uses the envelope that is stored with the sample. Choose User to draw your own.</p>'
-          : `<svg class="pe-graph" id="pe-g${tag}" data-env="${tag}" viewBox="0 0 ${GW} ${GH}">${envGraph(tag)}</svg>${table(tag)}`), 'wide');
-      }).join('') + `<h3>Envelope control <small>changes the speed of the amplitude envelope</small></h3><div class="pe-grid three">${ctl.map(c => card(c.name, rows(layer, c.fields))).join('')}</div>`;
+      const e = P.envelopeFields(envTag);
+      const cell = fd => { const key = keyOf(layer, fd); controls.set(key, { layer, fd }); return `<input type="text" class="pe-val" data-f="${key}" aria-label="${esc(fd.label)}" value="${esc(P.text(fd, read(layer, fd)))}" spellcheck="false">`; };
+      const table = () => `<table class="pe-env"><tr><th></th>${e.points.map(q => `<th>${q.name}</th>`).join('')}<th></th><th></th></tr>
+          <tr><td>Time</td>${e.points.map(q => `<td>${cell(q.time)}</td>`).join('')}<td>Loop</td><td>${control(layer, e.loop)}</td></tr>
+          <tr><td>Level</td>${e.points.map(q => `<td>${q.level ? cell(q.level) : '0%'}</td>`).join('')}<td>Repeats</td><td>${control(layer, e.count)}</td></tr></table>`;
+      return `<div class="pe-picks">${EV.map(pick).join('')}</div>
+        <div class="pe-title"><h4>${name}</h4><span class="hint">${isNatural(envTag) ? '' : 'Drag the points, or type below. Att2 and Att3 have no effect while their time is 0.'}</span><span class="tb-flex"></span>${envTag === P.SEG.AMPENV ? row(layer, P.ENV_MODE) : ''}</div>
+        ${isNatural(envTag) ? '<p class="hint">Natural uses the envelope that is stored with the sample. Choose User to draw your own.</p>' : graphHTML(envTag, 'high') + table()}
+        <div class="pe-title rule"><h4>Envelope control</h4><span class="hint">changes the speed of the amplitude envelope</span></div><div class="pe-grid three">${P.ENVCTL_FIELDS.map(c => `<section class="pe-group"><h5>${c.name}</h5>${rows(layer, c.fields)}</section>`).join('')}</div>`;
     }
 
+    const globalsOn = () => P.get(program(), P.PROGRAM, P.PROGRAM_FIELDS.common.find(x => x.id === 'globals')) === 1;
     function modPage() {
-      const shared = P.get(program(), P.PROGRAM, P.PROGRAM_FIELDS.common.find(x => x.id === 'globals')) === 1;
+      const shared = globalsOn();
       const mods = P.modulators(false).filter(m => !(shared && m.shared));
       return `${shared ? `<p class="hint">Globals is on, so ASR2, LFO2, FUN2 and FUN4 belong to the whole program. <a data-layer="${P.PROGRAM}">Show them</a></p>` : ''}<div class="pe-grid three">${mods.map(m => card(m.name, rows(layer, m.fields))).join('')}</div>`;
     }
@@ -226,7 +283,7 @@
       const page = layer === P.PROGRAM ? programPage() : PAGES[tab]();
       // the page is rebuilt only if it has other controls than before, so that a slider can be dragged
       const bl = layer === P.PROGRAM ? null : P.blocks(p, layer);
-      const sig = [hash, layer, tab, block, [...controls.keys()].join(), p.numLayers(), tab === 'dsp' && bl ? P.get(p, layer, P.ALGORITHM) + ':' + bl.map(b => b.code).join() : ''].join('|');
+      const sig = [hash, layer, tab, block, [...controls.keys()].join(), p.numLayers(), tab === 'dsp' && bl ? P.get(p, layer, P.ALGORITHM) + ':' + bl.map(b => b.code).join() + [...envelopeUses(blockSets(bl.filter(b => b.block === block)))].join() : '', tab === 'env' ? envTag : ''].join('|');
       if (sig === signature && !force) {
         syncValues(); graphs.forEach(g => g());
         $('#pe-layers', el).innerHTML = railHTML();
@@ -235,16 +292,16 @@
         const scroll = same && $('#pe-page', el) ? $('#pe-page', el).scrollTop : 0;
         signature = sig;
         const n = p.numLayers();
-        el.innerHTML = `<div class="pe-head"><button class="btn" type="button" data-cmd="closeEditor" title="Back to the list of objects (Esc)">‹ Objects</button>
-            <span class="insp-badge" style="background:var(--t-program)">P</span><span class="pe-id">${p.id}</span><input id="pe-name" type="text" class="tf" maxlength="16" spellcheck="false" aria-label="Program name" value="${esc(p.name)}">
-            <span class="tb-flex"></span><nav class="pe-tabs">${layer === P.PROGRAM ? '' : TABS.map(([k, t]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'on' : ''}">${esc(t)}</button>`).join('')}</nav></div>
-          <div class="pe-body"><aside class="pe-rail"><div id="pe-layers">${railHTML()}</div>
-            <div class="pe-tools"><button class="btn small" type="button" data-do="add">Add</button><button class="btn small" type="button" data-do="dup" ${layer < 0 ? 'disabled' : ''}>Duplicate</button><button class="btn small" type="button" data-do="del" ${layer < 0 || n < 2 ? 'disabled' : ''}>Delete</button><button class="btn small" type="button" data-do="up" title="Move the layer up" ${layer < 1 ? 'disabled' : ''}>↑</button><button class="btn small" type="button" data-do="down" title="Move the layer down" ${layer < 0 || layer >= n - 1 ? 'disabled' : ''}>↓</button></div>
+        el.innerHTML = `<div class="pe-body"><aside class="pe-rail"><div id="pe-layers">${railHTML()}</div>
+            <div class="pe-tools"><button class="btn small" type="button" data-do="add">Add</button><button class="btn small" type="button" data-do="dup" ${layer < 0 ? 'disabled' : ''}>Duplicate</button><button class="btn small" type="button" data-do="del" ${layer < 0 || n < 2 ? 'disabled' : ''}>Delete</button><button class="btn small" type="button" data-do="up" title="Move the layer up" ${layer < 1 ? 'disabled' : ''}>Move up</button><button class="btn small" type="button" data-do="down" title="Move the layer down" ${layer < 0 || layer >= n - 1 ? 'disabled' : ''}>Move down</button></div>
             ${n > 3 ? '<p class="hint">The K2000 plays programs with more than 3 layers only on its drum channel.</p>' : ''}</aside>
-            <div class="pe-page" id="pe-page">${page}</div></div>`;
+            <div class="pe-main"><nav class="pe-tabs" aria-label="Pages of the layer">${layer === P.PROGRAM ? '' : TABS.map(([k, t]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'on' : ''}">${esc(t)}</button>`).join('')}</nav>
+            <div class="pe-page" id="pe-page">${page}</div></div></div>`;
+        graphs.forEach(g => g());
         $('#pe-page', el).scrollTop = scroll;
       }
-      const name = $('#pe-name', el); if (name !== document.activeElement) name.value = p.name;
+      $('.pe-id', host.head).textContent = p.id;
+      if (nameField !== document.activeElement) nameField.value = p.name;
       $$('.pe-val', el).forEach(n => { if (n.dataset.typing !== '1') n.dataset.shown = n.value; });
     }
 
@@ -264,15 +321,16 @@
     });
     el.addEventListener('change', e => {
       const n = e.target;
-      if (n.id === 'pe-name') { host.rename(hash, n.value); return render(); }
       if (n.id === 'pe-alg') return structural('Change Algorithm', p => P.setAlgorithm(p, layer, +n.value));
       if (n.id === 'pe-fn') return structural('Change Function', p => P.setFunction(p, layer, block, +n.value));
       if (n.matches('.pe-val')) return commitText(n);
       if (n.type === 'checkbox') { const c = controls.get(n.dataset.f); return setField(n.dataset.f, n.checked ? c.fd.on : 1 - c.fd.on); }
       if (n.tagName === 'SELECT') setField(n.dataset.f, +n.value);
     });
+    nameField.addEventListener('change', () => { if (isOpen()) { host.rename(hash, nameField.value); render(); } });
+    new ResizeObserver(() => { if (isOpen()) graphs.forEach(g => g()); }).observe(el);
     el.addEventListener('focusin', e => { if (e.target.matches('.pe-val')) e.target.select(); });
-    el.addEventListener('keydown', e => {
+    const onKey = e => {
       const n = e.target;
       if (n.id === 'pe-name' || n.matches('.pe-val')) {
         if (e.key === 'Enter') { e.preventDefault(); n.blur(); return; }
@@ -288,12 +346,14 @@
         setField(n.dataset.f, v, true);
         n.select();
       }
-    });
+    };
+    el.addEventListener('keydown', onKey); nameField.addEventListener('keydown', onKey);
     el.addEventListener('focusout', () => { gesture++; });
     el.addEventListener('pointerup', () => { gesture++; });
     el.addEventListener('click', e => {
       const t = e.target;
       const b = t.closest('[data-block]'); if (b && el.contains(b)) { block = +b.dataset.block; return render(); }
+      const pe = t.closest('[data-pick]'); if (pe) { envTag = +pe.dataset.pick; return render(); }
       const tb = t.closest('[data-tab]'); if (tb) { tab = tb.dataset.tab; return render(); }
       const li = t.closest('[data-layer]'); if (li) { layer = +li.dataset.layer; return render(); }
       if (t.id === 'pe-alg-all') return chooseAlgorithm();
@@ -310,8 +370,8 @@
       e.preventDefault(); gesture++;
       if (document.activeElement && el.contains(document.activeElement)) document.activeElement.blur();
       const tag = +svg.dataset.env, q = P.envelopeFields(tag).points[+c.dataset.point], amp = tag === P.SEG.AMPENV;
-      const box = svg.getBoundingClientRect(), perPixel = (amp ? 150 : 200) / (box.height * (GH - 2 * PAD) / GH);
-      const x0 = e.clientX, y0 = e.clientY, t0 = read(layer, q.time), at = envGeometry(tag).pts[+c.dataset.point], l0 = at.level, merge = 'env' + tag + c.dataset.point + '#' + gesture;
+      const box = svg.getBoundingClientRect(), perPixel = (amp ? 150 : 200) / (box.height - TOP - BOTTOM);
+      const x0 = e.clientX, y0 = e.clientY, t0 = read(layer, q.time), at = envGeometry(tag, box.width, box.height).pts[+c.dataset.point], l0 = at.level, merge = 'env' + tag + c.dataset.point + '#' + gesture;
       const move = ev => {
         let t = Math.round(t0 + (ev.clientX - x0) / 2); if (t > 0 && t < 4) t = t0 > 2 ? 0 : 4;
         const lv = l0 - (ev.clientY - y0) * perPixel;
@@ -333,21 +393,21 @@
     function open(h) {
       const p = host.objects().get(h), why = P.whyNotEditable(p);
       if (why) { host.dialog('This program cannot be edited', `<p><b>${esc(p.name)}</b></p><p>${esc(why)}</p><p class="hint">KurzFiler keeps it exactly as it is when you save.</p>`, [{ label: 'OK', primary: true }]); return false; }
-      hash = h; layer = 0; tab = 'layer'; block = 1; signature = null;
+      hash = h; layer = 0; tab = 'layer'; block = 1; envTag = P.SEG.AMPENV; signature = null;
       el.hidden = false; document.body.classList.add('editing');
       render();
       return true;
     }
     function close() {
       if (!isOpen()) return;
-      const n = document.activeElement; if (n && el.contains(n)) n.blur(); // takes over a value that is still being typed
+      const n = document.activeElement; if (mine(n)) n.blur(); // takes over a value that is still being typed
       hash = null; signature = null;
       el.hidden = true; el.innerHTML = ''; document.body.classList.remove('editing');
       host.closed();
     }
     /** true if a text field of the editor has text that is not taken over yet */
-    const typing = () => { const n = document.activeElement; return !!n && el.contains(n) && (n.dataset.typing === '1' || (n.id === 'pe-name' && n.value !== program().name)); };
-    const commit = () => { const n = document.activeElement; if (n && el.contains(n) && typing()) n.blur(); };
+    const typing = () => { const n = document.activeElement; return mine(n) && (n.dataset.typing === '1' || (n.id === 'pe-name' && n.value !== program().name)); };
+    const commit = () => { const n = document.activeElement; if (typing()) n.blur(); };
     return { open, close, render, isOpen, typing, commit, hash: () => hash, show(l, t, b) { if (l !== undefined) layer = l; if (t) tab = t; if (b) block = b; render(); } };
   };
 })();
