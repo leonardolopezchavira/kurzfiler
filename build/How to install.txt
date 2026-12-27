@@ -1,5 +1,5 @@
-KurzFiler for macOS 2.4.1 (Apple Silicon)
-=========================================
+KurzFiler for macOS 2.5 (Apple Silicon)
+=======================================
 
 REQUIREMENTS
 - A Mac computer with Apple Silicon (M1 or newer).
