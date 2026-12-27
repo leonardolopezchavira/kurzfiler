@@ -59,6 +59,19 @@ for (const [name, x] of [['simple', k], ['velocity', three], ['spread', spread],
 }
 ok('and a changed one is noticed', !O.sameWithSamples(k, Fake.unpackKeymap(both.body())) && !O.sameWithSamples(v, Fake.unpackKeymap(k.body())));
 
+// ---- Velocity Split: each velocity level must play as in the keymap that it comes from
+{
+  /** 8: tuning of 1 byte, 16: 2 bytes, 24: 2 bytes, and the K2000 subtracts the pitch of the key, 0: none */
+  const source = (method, layout) => Object.assign(new K.KKeymap(K.makeHash(220 + method, 37), 'Tuning ' + method), { method: method | 3, basePitch: 0, centsPerEntry: 100, entriesPerVel: 127, ...layout, maps: [Array.from({ length: (layout ? layout.entriesPerVel : 127) + 1 }, (_, i) => ({ tuning: method === 8 ? i % 100 - 50 : method === 16 ? 10 * i - 700 : method === 24 ? 3 * i : 0, vol: 0, sid: 200 + (method >> 3), ss: 1 + i % 3 }))] });
+  const level = (data, n) => { const at = 12 + 2 * n + (data[12 + 2 * n] << 8 | data[13 + 2 * n]); return Buffer.from(data.slice(at, at + 768)); };
+  const split = (...list) => { const levels = list.map(keymap => ({ keymap, index: 0 })); return K.makeVelocitySplit(levels, [0, 1, 2, 3, 4, 5, 6, 7].map(i => Math.min(list.length - 1, i >> 1)))[0]; };
+  const good = (...list) => { const got = Fake.unpackKeymap(split(...list).body()); return [0, 1, 2, 3, 4, 5, 6, 7].every(i => level(got, i).equals(level(Fake.unpackKeymap(list[Math.min(list.length - 1, i >> 1)].body()), 0))); };
+  const wide = { centsPerEntry: 300, entriesPerVel: 40 };
+  for (const [a, b] of [[8, 16], [16, 8], [8, 24], [24, 16], [0, 24], [0, 8], [0, 16], [24, 24]]) ok('Velocity Split keeps the tuning: ' + a + ' and ' + b, good(source(a), source(b)));
+  ok('also with all forms together', good(source(8), source(16), source(24), source(0)));
+  ok('and with entries for more than one key', good(source(16, wide), source(24, wide)) && good(source(8, wide), source(16, wide)));
+  ok('keymaps of the same form stay as they are', split(source(24), source(24)).method === 27 && split(source(8), source(0)).method === 11);
+}
 // ---- keymaps of files: a change and the change back give the same content
 for (const f of process.argv.slice(2)) {
   const all = [...K.parseKRZ(new Uint8Array(fs.readFileSync(f))).objects.values()].filter(o => o instanceof K.KKeymap), bad = [];
