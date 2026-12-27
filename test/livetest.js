@@ -81,6 +81,14 @@ const count = (k, w) => k.log.filter(x => x.startsWith(w)).length;
   ok('a program that someone else put there is not replaced', s.last()[0] === 'stopped' && k.get(132, 996).name === 'New Song Bass' && s.last()[1].includes('was not replaced'), s.last());
   ok('the objects from before are untouched', k.get(132, 999).name === 'Precious' && k.get(132, 998).name === 'Precious too');
 
+  // a drum program: the real K2000 did not answer READ for 31 layers
+  { const f = new Fake(); f.largest = 2000; let d = p; for (let i = 0; i < 30; i++) d = P.addLayer(d);
+    const c = connect(f); c.follow(d.name, X.programBytes(d)); await settled(c);
+    ok('a program with 31 layers is checked in parts', c.last()[0] === 'ready' && count(f, 'READ') === 0 && count(f, 'DUMP') === 28 && X.same(f.full(132, 999), X.programBytes(d)), c.last());
+    f.log.length = 0; d = P.set(d, 30, field('pitch', 'fine'), 7); c.follow(d.name, X.programBytes(d)); await settled(c);
+    ok('a change in its last layer is one LOAD', count(f, 'LOAD') === 1 && count(f, 'WRITE') === 0 && X.same(f.full(132, 999), X.programBytes(d)));
+    const sv = c.stored.pop(); c.stop(); const c2 = connect(f, { saved: sv }); c2.follow(d.name, X.programBytes(d)); await settled(c2); ok('its copy is found again', c2.slot === 999); c2.stop(); }
+
   // problems
   const bad = async (setup, text) => { const f = new Fake(); setup(f); const c = connect(f); c.follow(p.name, bytes); const r = await settled(c); return r[0] === 'stopped' && r[1].includes(text) ? null : r; };
   let r = await bad(f => { f.silent = true; }, 'does not answer'); ok('no answer is reported', !r, r);

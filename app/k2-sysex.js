@@ -12,7 +12,7 @@
   else root.K2X = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const MSG = { LOAD: 1, DACK: 2, DNAK: 3, DIR: 4, INFO: 5, WRITE: 9, READ: 10 };
+  const MSG = { DUMP: 0, LOAD: 1, DACK: 2, DNAK: 3, DIR: 4, INFO: 5, WRITE: 9, READ: 10 };
   const TYPE = { PROGRAM: 132, KEYMAP: 133, EFFECT: 113 };
   const NAK = { EDITED: 1, CHECKSUM: 2, RANGE: 3, NOT_FOUND: 4, FULL: 5 };
 
@@ -30,6 +30,7 @@
   const object = (type, id) => [...split(type, 2), ...split(id, 2)];
   const dir = (dev, type, id) => message(dev, MSG.DIR, object(type, id));
   const readObject = (dev, type, id) => message(dev, MSG.READ, [...object(type, id), 0]);
+  const dump = (dev, type, id, offset, size) => message(dev, MSG.DUMP, [...object(type, id), ...split(offset, 3), ...split(size, 3), 0]);
   function load(dev, type, id, offset, data) {
     const d = nibbles(data);
     return message(dev, MSG.LOAD, [...object(type, id), ...split(offset, 3), ...split(data.length, 3), 0, ...d, checksum(d)]);
@@ -47,12 +48,17 @@
       if (r.msg === MSG.DNAK) r.code = m[15];
       return r;
     }
+    if (r.msg === MSG.LOAD) { r.offset = join(m.slice(9, 12)); r.size = join(m.slice(12, 15)); return binary(r, m, 15); }
     if (r.msg !== MSG.INFO && r.msg !== MSG.WRITE) return r;
     r.size = join(m.slice(9, 12));
     let p = 13, e = p;
     while (e < m.length - 1 && m[e] !== 0) e++;
     r.name = String.fromCharCode(...m.slice(p, e)); p = e + 1;
     if (r.msg === MSG.INFO) { r.inRam = m[12] === 1; return r; }
+    return binary(r, m, p);
+  }
+  /** the data at the end of a message, from the byte that tells its form */
+  function binary(r, m, p) {
     const form = m[p++], body = m.slice(p, m.length - 2);
     r.ok = form === 0 && body.length % 2 === 0 && checksum(body) === m[m.length - 2];
     r.data = new Uint8Array(body.length >> 1);
@@ -107,6 +113,7 @@
   // ---------------------------------------------------------------- session
   const FIRST_SLOT = 999, LAST_SLOT = 900;
   const MAX_SPAN = 16;            // larger changes are sent as a whole program, so that the K2000 never has half of one
+  const WHOLE = 1024, PART = 256; // programs over 1024 bytes are read back in parts of 256 bytes
   const BYTES_PER_MS = 3.125;     // speed of MIDI
   class LiveError extends Error { }
 
@@ -155,6 +162,20 @@
       if (!r) throw new LiveError('The K2000 does not answer. Check the two MIDI cables, the MIDI interface and the SysEx ID in MIDI Settings.');
       return r;
     }
+    /** all bytes of an object: { ok, data }, or null. Large ones in parts, because a K2000 did not deliver 7 KB in one message. */
+    async _fetch(type, id, size) {
+      if (size <= WHOLE) return this._read(type, id);
+      const data = new Uint8Array(size);
+      for (let at = 0; at < size; at += PART) {
+        const n = Math.min(PART, size - at), match = r => r.msg === MSG.LOAD && r.type === type && r.id === id && r.offset === at;
+        let r = null;
+        for (let i = 0; i < 2 && !(r && r.ok && r.data.length === n) && !this.stopped; i++) r = await this._ask(dump(this.o.dev, type, id, at, n), match, 2 * n + 20);
+        if (!r) { this._log('DUMP ' + id + ' offset ' + at + ': no answer'); return null; }
+        if (!r.ok || r.data.length !== n) { this._log('DUMP ' + id + ' offset ' + at + ': ' + r.data.length + ' bytes, checksum ' + (r.ok ? 'right' : 'wrong')); return { ok: false, data: data.slice(0, at) }; }
+        data.set(r.data, at);
+      }
+      return { ok: true, data };
+    }
     _read(type, id) { return this._ask(readObject(this.o.dev, type, id), r => r.msg === MSG.WRITE && r.type === type && r.id === id, 24000); }
     /** describes another object of the K2000: { size, name, inRam }; the size is 0 if it does not exist */
     describe(type, id) { return this._exclusive(() => this._dir(type, id)); }
@@ -165,7 +186,7 @@
       if (s && s.id >= LAST_SLOT && s.id <= FIRST_SLOT) {
         const i = await this._dir(TYPE.PROGRAM, s.id);
         if (i.size && i.inRam && i.name.trimEnd() === s.name) {
-          const r = await this._read(TYPE.PROGRAM, s.id);
+          const r = await this._fetch(TYPE.PROGRAM, s.id, s.data.length);
           if (r && r.ok && same(r.data, Uint8Array.from(s.data))) { this.info = i; this._log('Using program ' + s.id + ' again; it still holds the last copy.'); return s.id; }
         }
       }
@@ -233,7 +254,7 @@
       this._log('DIR ' + this.slot + ': "' + this.info.name + '", ' + this.info.size + ' bytes, ' + (this.info.inRam ? 'RAM' : 'ROM'));
       if (!r) { this.have = null; return 'again'; }
       if (!this.verified) {
-        const back = await this._read(TYPE.PROGRAM, this.slot);
+        const back = await this._fetch(TYPE.PROGRAM, this.slot, w.data.length);
         if (this.stopped) return 'stopped';
         if (!back) { this._log('READ ' + this.slot + ': no answer'); throw new LiveError('The K2000 accepted the program, but did not send it back for the check. Start again.'); }
         const good = back.ok && same(back.data, w.data);
@@ -273,5 +294,5 @@
     }
   }
 
-  return { MSG, TYPE, NAK, FIRST_SLOT, LAST_SLOT, asciiName, dir, readObject, load, write, parse, selectProgram, programBytes, changedSpan, same, Session };
+  return { MSG, TYPE, NAK, FIRST_SLOT, LAST_SLOT, asciiName, dir, readObject, dump, load, write, parse, selectProgram, programBytes, changedSpan, same, Session };
 });
