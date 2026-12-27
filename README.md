@@ -130,7 +130,7 @@ You cannot replace a ROM program of the K2000. Save it with a new number.
 
 KurzFiler reads the keymaps, the effects and the data about the samples from the K2000. The file does not contain ROM objects, because each K2000 has them. If the program uses samples from the sample memory (RAM), KurzFiler shows a list of them. Select one of these functions:
 
-- **Get them from a .KRZ file on this Mac**: Select the file that you loaded into the K2000. The samples are fully the same as in that file.
+- **Get them from a .KRZ file on this Mac**: Select the file that you loaded into the K2000. The samples are the same as in that file.
 - **Read them from the K2000 through MIDI**: This is slow. One second of a mono sample at 44.1 kHz is approximately 52 seconds of MIDI data. OS 3.87 also does not send one low bit of each value. The difference is very small.
 - **Save without these samples**: The file does not contain the samples.
 
