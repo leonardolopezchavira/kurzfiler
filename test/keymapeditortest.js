@@ -99,9 +99,12 @@ function wav() { const n = 2000, b = Buffer.alloc(44 + 2 * n); b.write('RIFF', 0
 
   // from a program
   await row('Night Glass').dblclick(); await page.waitForSelector('#pe-name'); await ready(); await page.locator('[role=tab], [data-tab]').filter({ hasText: 'Keymap' }).first().click(); await shot('keymap-6-program');
-  await page.click('[data-keymap="0"]'); await page.waitForSelector('#ke-map .chosen'); ok('the program editor opens the keymap', !await page.isVisible('#editor') && await page.textContent('#ke-back') === '‹ Program');
-  await doing('copy'); await page.waitForFunction(() => document.querySelector('.ke-id').textContent === '200');
-  ok('the program can have a copy of its own', await page.evaluate(() => { const o = kf.state.objects, k = i => K2P.get(o.get(KRZ.makeHash(i, 36)), 0, K2P.LAYER_FIELDS.keymap[0]); return k(201) === 200 && k(202) === 212; }));
+  const shared = 'Other Programs Use This Keymap'; await page.click('[data-keymap="0"]'); await dialog(shared); await shot('keymap-8-shared');
+  ok('the other program is named', (await page.textContent('#dlg-body')).includes('202 Day Glass')); await button('Cancel'); ok('Cancel changes nothing', !await page.isVisible('#keymapeditor') && await page.evaluate(() => !kf.state.objects.has(KRZ.makeHash(200, 37))));
+  await page.click('[data-keymap="0"]'); await dialog(shared); await button('Change All Programs'); await page.waitForSelector('#ke-map .chosen'); ok('the program editor opens the shared keymap', !await page.isVisible('#editor') && await page.textContent('#ke-back') === '‹ Program' && await page.textContent('.ke-id') === '212');
+  await doing('copy'); await page.waitForFunction(() => kf.keymapEditor.isOpen() && document.querySelector('.ke-id').textContent === '200'); await undo(); await page.waitForSelector('#pe-name:visible');
+  await page.click('[data-keymap="0"]'); await dialog(shared); await button('Use a Copy'); await page.waitForFunction(() => kf.keymapEditor.isOpen() && document.querySelector('.ke-id').textContent === '200');
+  ok('the program can have a copy of its own', await page.evaluate(() => { const o = kf.state.objects, k = i => K2P.get(o.get(KRZ.makeHash(i, 36)), 0, K2P.LAYER_FIELDS.keymap[0]); return k(201) === 200 && k(202) === 212; }), await page.evaluate(() => [...kf.state.objects.values()].map(p => [p.id, p.name, p instanceof KRZ.KProgram ? K2P.get(p, 0, K2P.LAYER_FIELDS.keymap[0]) : 0])));
   await set('fine', 11); await page.keyboard.press('Escape'); await page.waitForSelector('#pe-name:visible'); ok('Esc goes back to the program', await page.isVisible('#editor') && !await page.isVisible('#keymapeditor') && await val('name').catch(() => '') !== null);
   await ready(); await page.waitForTimeout(100); ok('which still plays the edited keymap', zonesOf(await inSynth(999)).some(x => x[4] === 11), zonesOf(await inSynth(999)));
   await page.evaluate(() => { kf.run('saveToSynth'); }); await page.waitForSelector('input[name=ks-to]'); await button('Save'); await dialog('Send Objects to the K2000');

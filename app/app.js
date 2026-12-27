@@ -402,9 +402,7 @@
       toast('Imported ' + c.name + ' as sample ' + c.id);
     },
     copyFor(program, h) {
-      const c = state.objects.get(h).clone(); c.hash = freeHash(K.T_KEYMAP);
-      change('Copy Keymap', m => { m.set(c.hash, c); m.set(program, m.get(program).withLinks(new Map([[h, c.hash]]))); });
-      keymapEditor.close(); openKeymap(c.hash, program); toast('This program now uses keymap ' + c.id + ', which is a copy of ' + K.hashID(h));
+      const k = copyKeymap(program, h); keymapEditor.close(); openKeymap(k, program);
     },
     closed: () => { if (editor.isOpen()) editor.render(true); if (editor.isOpen()) document.body.classList.add('editing'); update(); if (!editing()) { if (state.focusHash !== null) scrollToHash(state.focusHash); $('#tablewrap').focus(); } }
   });
@@ -414,11 +412,26 @@
     for (const from of [Math.max(200, settings.fillStart), 200]) for (let id = from; id < 1000; id++) if (!used.has(K.makeHash(id, type))) return K.makeHash(id, type);
     throw new Error('No free object number left for ' + K.typeName(K.makeHash(200, type)) + 's.');
   }
+  /** gives a program its own copy of a keymap: the hash of the copy */
+  function copyKeymap(program, h) {
+    const c = state.objects.get(h).clone(); c.hash = freeHash(K.T_KEYMAP);
+    change('Copy Keymap', m => { m.set(c.hash, c); m.set(program, m.get(program).withLinks(new Map([[h, c.hash]]))); });
+    toast('This program now uses keymap ' + c.id + ', which is a copy of ' + K.hashID(h)); return c.hash;
+  }
+  /** opens a keymap from a program. If other programs use it too, the user chooses if they get the changes. */
+  async function openShared(h, program) {
+    const others = K.users(state.objects, h).map(x => state.objects.get(x)).filter(p => p instanceof K.KProgram && p.hash !== program);
+    if (!others.length || M.whyNotEditable(state.objects.get(h))) return openKeymap(h, program);
+    const r = await dialog('Other Programs Use This Keymap', `<p>Keymap ${K.hashID(h)} is also in ${others.length === 1 ? 'this program' : 'these programs'}:</p><ul>${others.slice(0, 5).map(p => `<li>${p.id} ${esc(p.name)}</li>`).join('')}${others.length > 5 ? `<li>and ${others.length - 5} more</li>` : ''}</ul><p>With a copy, your changes go only to the program that you edit.</p>`,
+      [{ label: 'Change All Programs', value: 'all', left: true }, { label: 'Cancel', cancel: true }, { label: 'Use a Copy', value: 'copy', primary: true }]);
+    if (!r || editor.hash() !== program || !state.objects.has(h)) return;
+    openKeymap(r === 'copy' ? copyKeymap(program, h) : h, program);
+  }
   const openKeymap = (h, program) => { stopAudio(); if (keymapEditor.open(h, program)) update(); };
   /** opens a keymap of a program; if the file does not have it, the K2000 can send it */
   async function editKeymap(program, id) {
     if (!id) return toast('This layer has no keymap.');
-    const h = K.makeHash(id, K.T_KEYMAP); if (state.objects.has(h)) return openKeymap(h, program);
+    const h = K.makeHash(id, K.T_KEYMAP); if (state.objects.has(h)) return openShared(h, program);
     const rom = P.romKeymapName(id), name = rom || live.nameOf(133, id);
     const r = await dialog('Read the Keymap from the K2000?', `<p>Keymap ${id}${name ? ' (' + esc(name) + ')' : ''} is ${rom ? 'built into the K2000' : 'not in this file'}. KurzFiler can read it from your K2000 through MIDI${rom ? ' and make a copy that you can edit. This program then uses the copy' : ''}.</p>`,
       [{ label: 'Cancel', cancel: true }, { label: 'Read Keymap', primary: true }]);
