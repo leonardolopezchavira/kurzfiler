@@ -393,10 +393,11 @@
       select([l[0].hash]); if (editor.open(l[0].hash)) update();
     },
     sync: () => syncCommands(),
-    async saveFile(p) {
+    async openFile() { const f = await host.open('krz', false); return f && f.find(Boolean) || null; },
+    async saveFile(p, related) {
       const path = await host.save((p.name.trim() || 'Program').replace(/[\/\\:]/g, '-') + '.krz', 'krz'); if (!path) return false;
-      if (state.objects.size === 1) return writeDoc(path, 'krz');
-      try { if (await host.write(path, K.writeKRZ([p], 'krz'))) { toast('Saved ' + baseName(path)); return true; } }
+      if (state.objects.size === 1) return writeDoc(path, 'krz', related);
+      try { if (await host.write(path, K.writeKRZ([p, ...related], 'krz'))) { toast('Saved ' + baseName(path) + withRelated(related)); return true; } }
       catch (e) { alertBox('Could not save', `<p>${esc(e.message)}</p>`); }
       return false;
     },
@@ -520,14 +521,16 @@
     if (state.objects === now) { state.saved = now; update(); }
     return true;
   }
-  async function writeDoc(path, fmt) {
+  const withRelated = l => !l.length ? '' : l.length === 1 ? ' with 1 related object' : ' with ' + l.length + ' related objects';
+  /** related: objects that go into the file, but not into the document */
+  async function writeDoc(path, fmt, related = []) {
     try {
-      const data = K.writeKRZ(state.objects, fmt);
+      const data = K.writeKRZ([...state.objects.values(), ...related], fmt);
       const ok = await host.write(path, data);
       if (!ok) return false;
       state.saved = state.objects; state.path = host.native ? path : null; state.name = baseName(path); state.format = fmt;
       if (host.native) host.recent(path);
-      update(); toast('Saved ' + baseName(path) + ' (' + fmtBytes(data.length) + ')');
+      update(); toast('Saved ' + baseName(path) + withRelated(related) + ' (' + fmtBytes(data.length) + ')');
       return true;
     } catch (e) { alertBox('Could not save', `<p>${esc(e.message)}</p>`); return false; }
   }
@@ -543,11 +546,14 @@
       ${opt('k26', 'K2600 / K2500 with KDFX (.k26)', 'Keeps everything as it is.')}`,
       [{ label: 'Cancel', cancel: true }, { label: 'Continue', primary: true, collect: b => $('input[name=fmt]:checked', b).value }]);
   }
+  /** what these programs use in the K2000, if they came from there; null if the user stops */
+  const relatedOf = objs => { const l = objs.filter(o => o instanceof K.KProgram); return live.fromSynth() && l.length ? live.gather(l) : []; };
   async function doSaveAs() {
     const fmt = await chooseFormat('Save As', objList()); if (!fmt) return false;
+    const related = await relatedOf(objList()); if (!related) return false;
     const base = (state.name || 'Untitled').replace(/\.[^.]+$/, '');
     const path = await host.save(base + K.FORMATS[fmt].ext, fmt); if (!path) return false;
-    return writeDoc(path, fmt);
+    return writeDoc(path, fmt, related);
   }
 
   // ------------------------------------------------------------------ commands
@@ -584,8 +590,9 @@
         }
         const objs = hashes.map(h => state.objects.get(h));
         const fmt = await chooseFormat('Save Selected', objs); if (!fmt) return;
+        const related = await relatedOf(objs); if (!related) return;
         const path = await host.save('Selection' + K.FORMATS[fmt].ext, fmt); if (!path) return;
-        try { await host.write(path, K.writeKRZ(objs, fmt)); toast('Saved ' + objs.length + ' objects to ' + baseName(path)); }
+        try { await host.write(path, K.writeKRZ([...objs, ...related], fmt)); toast('Saved ' + (objs.length + related.length) + ' objects to ' + baseName(path)); }
         catch (e) { alertBox('Could not save', `<p>${esc(e.message)}</p>`); }
       }
     },

@@ -1,21 +1,24 @@
 /* KurzFiler for macOS — the bar that connects the program editor to a K2000 through MIDI. GPL v3 or later. */
 (function () {
   'use strict';
-  const K = window.KRZ, P = window.K2P, X = window.K2X;
+  const K = window.KRZ, P = window.K2P, X = window.K2X, O = window.K2O;
   const $ = (s, el) => (el || document).querySelector(s);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const KEY = 'kf-midi';
   const LIKELY = /um-?one/i;      // chosen without a question if it is there
 
-  /** host: { program(): the program in the editor or null, objects(): Map, dialog, toast, openPrograms(list), saveFile(program), savedToSynth(), opened(), sync() } */
+  /** host: { program(): the program in the editor or null, objects(): Map, dialog, toast, openPrograms(list), openFile(), saveFile(program, related), savedToSynth(), opened(), sync() } */
   window.createLivePanel = function (el, host) {
     const cfg = { out: null, in: null, channel: 1, dev: 0, reselect: true, note: 'C4', repeat: false, accepted: false, saved: null };
     try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { }
     const store = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { } };
 
     let midi = null, out = null, input = null, session = null, starting = false;
-    let state = 'off', detail = '', last = null, missing = [], checked = null, finding = false;
+    let state = 'off', detail = '', last = null, missing = [], lacks = [], checked = null, finding = false;
     let places = new Map();         // "type.id" in the file -> the id in the K2000, if it is another one
+    const sentTo = new Map();       // "type.id" in the file -> { id, name } of the object that KurzFiler made of it in the K2000
+    const heard = new Map();        // "type.id" in the file and id in the K2000 -> false if the sound is not there any more
+    const declined = new Set();     // the same keys, of objects that the user did not want to send
     let sounding = null, held = false, noteTimer = null, repeatTimer = null;
     let busy = '';                  // what is going on with the K2000 besides the live connection
     let origins = new Map();        // hash of a program in this document -> what the K2000 has: { id, name, inRam, data }
@@ -55,7 +58,7 @@
         const r = await host.dialog('Hear Changes on the K2000', `<p>KurzFiler copies the program that you edit to a free program number in your K2000, from 999 down. Each change goes to that copy, so you can play it while you edit.</p>
           <p>Your other programs are not changed. The copy stays in the K2000 when you stop.</p>
           <p><b>Before the first time, save the memory of your K2000 to a disk.</b></p>
-          <p class="hint">On the K2000, go to Program mode and stay out of its program editor. The samples and keymaps of the program must already be loaded there.</p>`,
+          <p class="hint">On the K2000, go to Program mode and stay out of its program editor. If your K2000 does not have the keymaps, samples and effect of the program, KurzFiler can send them.</p>`,
           [{ label: 'Cancel', cancel: true }, { label: 'Start', primary: true }]);
         if (!r) return;
         cfg.accepted = true; store();
@@ -66,7 +69,7 @@
         status: (st, d) => { state = st; detail = d || ''; if (st === 'stopped' && session === s) { session = null; release(); } render(); },
         sent: () => { if (cfg.repeat) { clearTimeout(repeatTimer); repeatTimer = setTimeout(playAgain, 250); } }
       });
-      last = null; checked = null; missing = []; places = new Map(); state = 'searching'; detail = '';
+      last = null; checked = null; missing = []; lacks = []; declined.clear(); heard.clear(); places = new Map(); state = 'searching'; detail = '';
       follow();
     }
     /** opens the ports; false if the user did not choose them */
@@ -171,7 +174,7 @@
       const known = origins, origin = known.get(p.hash);
       try {
         return !!await withSession('Looking for a free program number…', async s => {
-          const list = needs(p), r = await find(list, s), data = X.programBytes(moved(p, r.found)), free = await s.firstFree(Math.max(200, origin ? origin.id : 200)) || await s.firstFree(200);
+          const list = needs(p); let r = await find(list, s), data = X.programBytes(moved(p, r.found)); const free = await s.firstFree(Math.max(200, origin ? origin.id : 200)) || await s.firstFree(200);
           const banks = new Map(), bankOf = b => { if (!banks.has(b)) banks.set(b, s.list(X.TYPE.PROGRAM, b)); return banks.get(b); };
           if (free === null && !origin) throw new Error('The K2000 has no free program number from 200 to 999.');
           // the program may have been deleted in the K2000 since it was read
@@ -181,8 +184,8 @@
           const to = await host.dialog(known.size ? 'Save Program' : 'Save to K2000', `<p>Where do you want to save <b>${esc(p.name)}</b>?</p>
             ${free === null ? '' : radio('new', true, `To a new program number <input class="tf" type="number" id="ks-id" min="200" max="999" value="${free}" aria-label="Program number">`, `<span id="ks-free" role="status">Program ${free} is free.</span> ` + (gone ? `Program ${origin.id}, where this program was, is not in the K2000 any more.` : origin ? `Program ${origin.id} stays as it is.` : 'Your other programs stay as they are.'))}
             ${replace ? radio('replace', free === null, `Replace program ${origin.id} “${esc(origin.name)}”`, 'The version that is in the K2000 now is lost. KurzFiler first sends a test copy to a free number from 999 down, and that copy stays there.') : ''}
-            ${known.size ? radio('file', free === null && !replace, 'To a .KRZ file on this Mac', 'The file has only the program. Its keymaps, samples and effects stay in the K2000.') : ''}
-            ${r.problems.length ? `<p class="ks-error">The program can sound wrong in the K2000:</p><ul>${r.problems.map(x => '<li>' + esc(x) + '</li>').join('')}</ul>` : ''}
+            ${known.size ? radio('file', free === null && !replace, 'To a .KRZ file on this Mac', 'The file has the program and its keymaps, samples and effect. You can use it on its own.') : ''}
+            ${r.lacks.length ? '<p>The K2000 does not have all the keymaps, samples and effects of this program. KurzFiler can send them in the next step.</p>' : r.problems.length ? `<p class="ks-error">The program can sound wrong in the K2000:</p><ul>${r.problems.map(x => '<li>' + esc(x) + '</li>').join('')}</ul>` : ''}
             <p class="hint">The K2000 keeps programs in its battery memory. Save them to a disk there as a backup.</p>`,
             [{ label: 'Cancel', cancel: true }, { label: 'Save', primary: true, collect: b => { const c = $('input[name=ks-to]:checked', b).value; return { to: c, id: c === 'new' ? +$('#ks-id', b).value : 0 }; } }],
             (b, d) => {
@@ -202,9 +205,13 @@
               const c = $('input[name=ks-to]:checked', b); if (c) c.focus();
             });
           if (!to) return false;
-          if (to.to === 'file') return host.saveFile(p);
+          if (to.to === 'file') { const more = await related([p], s); return !!more && host.saveFile(p, more); }
           const id = to.to === 'replace' ? origin.id : to.id;
           if (!(Number.isInteger(id) && id >= 200 && id <= 999)) throw new Error('The program number must be 200 to 999.');
+          if (r.lacks.length) {
+            const sent = await sendLacks(r.lacks, s); if (sent === null) return false;
+            if (sent) { r = await find(list, s); data = X.programBytes(moved(p, r.found)); }
+          }
           busy = `Saving program ${id} in the K2000. Do not switch it off…`; render();
           await s.saveProgram(id, p.name, data, to.to === 'replace' ? origin : null);
           if (cfg.saved && cfg.saved.id === id) { cfg.saved = null; store(); } // this number belongs to the user now
@@ -214,21 +221,124 @@
           host.savedToSynth();
           return true;
         });
-      } catch (e) { addLog(message(e)); 
+      } catch (e) {
+        addLog(message(e));
         const r = await host.dialog('Not saved in the K2000', `<p>${esc(message(e))}</p>`, [...(known.size ? [{ label: 'Save to a .KRZ File…', value: 'file', left: true }] : []), { label: 'OK', cancel: true, primary: true }]);
-        return r === 'file' ? host.saveFile(p) : false;
+        if (r !== 'file') return false;
+        const more = await gather([p]); return !!more && host.saveFile(p, more);
       }
     }
+    // ---------------------------------------------------------------- what a file needs besides the programs
+    /** a window that stays open while something runs. fn(show) can change its text; wanted() is false after Cancel. */
+    async function progress(title, fn) {
+      let open = true, d = null;
+      const closed = host.dialog(title, '<p id="ks-now" role="status"></p><progress id="ks-bar" max="1"></progress>', [{ label: 'Cancel', cancel: true }], (b, dlg) => { d = dlg; }).then(() => { open = false; });
+      const show = (text, part) => { if (!open) return; $('#ks-now').textContent = text; if (part === undefined) $('#ks-bar').removeAttribute('value'); else $('#ks-bar').value = part; };
+      try { return await fn(show, () => open); } finally { if (open) d.close(); await closed; }
+    }
+    const minutes = seconds => seconds < 45 ? 'less than a minute' : seconds < 90 ? 'about 1 minute' : 'about ' + Math.round(seconds / 60) + ' minutes';
+    const bytesText = n => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+    const list = items => `<ul class="ks-items">${items.map(x => '<li>' + esc(x) + '</li>').join('')}</ul>`;
+    const framesOf = part => part.sounds.reduce((n, x) => n + x.frames, 0);
+
+    /** the keymaps, samples and effects that these programs use in the K2000, for a file; null if the user stops */
+    async function gather(programs) {
+      try { return await withSession('Reading related objects from the K2000…', s => related(programs, s)) || null; }
+      catch (e) { return withoutRelated(e); }
+    }
+    async function withoutRelated(e) {
+      addLog(message(e));
+      const r = await host.dialog('Could not read the related objects', `<p>${esc(message(e))}</p><p>The file needs the keymaps, samples and effects from the K2000. Without them, the program can be silent or sound wrong.</p>`,
+        [{ label: 'Save Only the Program', value: 'only', left: true }, { label: 'Cancel', cancel: true, primary: true }]);
+      return r === 'only' ? [] : null;
+    }
+    async function related(programs, s) {
+      try {
+        busy = 'Reading related objects from the K2000…'; render();
+        const found = await progress('Reading from the K2000', (show, wanted) => readRelated(programs, s, show, wanted)); if (!found) return null;
+        const { objects, parts, problems } = found, left = await getSounds(parts, s); if (!left) return null;
+        if (problems.length && !await host.dialog('The file will not be complete', `<p>These objects cannot be saved with the program:</p>${list(problems)}<p>The program can be silent or sound wrong when you load the file.</p>`,
+          [{ label: 'Cancel', cancel: true }, { label: 'Save Anyway', primary: true }])) return null;
+        return [...objects, ...parts.filter(x => !left.includes(x)).map(x => x.sample)];
+      } catch (e) { return withoutRelated(e); }
+    }
+    /** { objects, parts, problems }: parts are the samples, which may still need their sound. Built-in objects are left out. */
+    async function readRelated(programs, s, show, wanted) {
+      const need = new Map(), objects = [], parts = [], problems = [], samples = new Map(), mine = host.objects();
+      for (const p of programs) for (const n of needs(p, new Map())) need.set(n[0] + '.' + n[1], n);
+      /** the object, or null if the file must do without it */
+      const read = async (type, id, kind, hash, user) => {
+        show(`Reading ${kind.toLowerCase()} ${id}…`);
+        const o = await s.loadObject(type, id), other = mine.get(hash);
+        if (!o) { problems.push(`${kind} ${id} is not in the K2000.${user}`); return null; }
+        if (!o.inRam) return null;
+        if (other) { if (other.name.trimEnd() !== o.name) problems.push(`${kind} ${id} is “${o.name}” in the K2000, but “${other.name}” in this document.`); return null; }
+        return o;
+      };
+      for (const [type, id, kind] of need.values()) {
+        if (!wanted()) return null;
+        const hash = type === X.TYPE.EFFECT ? P.effectHash(effectByte(id)) : K.makeHash(id, K.T_KEYMAP), o = await read(type, id, kind, hash, ''); if (!o) continue;
+        if (type === X.TYPE.EFFECT) { objects.push(O.effect(hash, o.name, o.data)); continue; }
+        const k = O.keymap(hash, o.name, o.data); objects.push(k);
+        for (const h of k.dependants()) if (!samples.has(h)) samples.set(h, k);
+      }
+      for (const [hash, k] of [...samples].sort((a, b) => a[0] - b[0])) {
+        if (!wanted()) return null;
+        const o = await read(X.TYPE.SAMPLE, K.hashID(hash), 'Sample', hash, ` Keymap ${k.id} (${k.name}) uses it.`);
+        if (o) parts.push(O.sample(hash, o.name, o.data));
+      }
+      return wanted() ? { objects, parts, problems } : null;
+    }
+    /** gets the sound of the samples from where the user wants; returns the ones that stay without it, or null */
+    async function getSounds(parts, s) {
+      let left = parts.filter(x => x.sounds.length), note = '';
+      while (left.length) {
+        const dumpable = left.filter(x => x.sounds.every(y => y.canDump)), seconds = dumpable.reduce((n, x) => n + x.sounds.reduce((m, y) => m + X.dumpSeconds(y.frames), 0), 0);
+        const them = left.length === 1 ? 'it' : 'them', first = note ? 'synth' : seconds < 60 && dumpable.length === left.length ? 'synth' : 'file', on = !dumpable.length && note ? 'none' : first;
+        const radio = (v, label, text) => `<label class="radio"><input type="radio" name="ks-from" value="${v}" ${v === on ? 'checked' : ''}><span><b>${label}</b><small>${text}</small></span></label>`;
+        const from = await host.dialog('Where Are the Samples?', `${note ? `<p class="ks-error">${esc(note)}</p>` : ''}<p>The program uses ${left.length === 1 ? 'a sample' : left.length + ' samples'} (${bytesText(left.reduce((n, x) => n + 2 * framesOf(x), 0))}) from the sample memory of the K2000:</p>
+          ${list(left.map(x => x.sample.id + ' ' + x.sample.name + ' · ' + bytesText(2 * framesOf(x))))}
+          ${radio('file', `Get ${them} from a .KRZ file on this Mac`, 'Select the file that you loaded into the K2000. This is quick, and the sound is exactly the same.')}
+          ${dumpable.length ? radio('synth', `Read ${them} from the K2000 through MIDI`, `This takes ${minutes(seconds)}. MIDI is slow, and the K2000 loses a very small part of the sound.${dumpable.length < left.length ? ` The K2000 cannot send ${left.length - dumpable.length} of them.` : ''}`) : ''}
+          ${radio('none', left.length === 1 ? 'Save without this sample' : 'Save without these samples', `The parts of the program that use ${them} are silent if the K2000 does not have ${them} when you load the file.`)}`,
+          [{ label: 'Cancel', cancel: true }, { label: 'Continue', primary: true, collect: b => $('input[name=ks-from]:checked', b).value }], b => $('input[name=ks-from]:checked', b).focus());
+        if (!from) return null;
+        if (from === 'none') return left;
+        if (from === 'file') {
+          const f = await host.openFile(); if (!f) continue;
+          let objects; try { objects = K.parseKRZ(f.data).objects; } catch (e) { note = 'KurzFiler could not read ' + f.name + ': ' + e.message; continue; }
+          left = left.filter(x => !O.takeSound(x, objects.values()));
+          note = left.length ? `${f.name} does not have ${left.length === 1 ? 'this sample' : 'these samples'}, or has a different version.` : '';
+        } else {
+          let done = 0; const all = dumpable.reduce((n, x) => n + framesOf(x), 0);
+          try {
+            await progress('Reading Samples from the K2000', async (show, wanted) => {
+              for (const x of dumpable) {
+                for (const y of x.sounds) {
+                  const start = done, data = await s.loadSound(x.sample.id, y.index, y.frames, y.period, n => { done = start + n; show(`Sample ${x.sample.id} ${x.sample.name}: ${minutes(X.dumpSeconds(all - done))} left. Do not switch off the K2000.`, done / all); return wanted(); });
+                  if (!data) return;
+                  x.sample.headers[y.index].data = data;
+                }
+                left = left.filter(z => z !== x);
+              }
+            });
+            note = left.length ? (left.some(x => dumpable.includes(x)) ? 'You stopped before all the samples were read.' : 'The K2000 cannot send these samples.') : '';
+          } catch (e) { if (s.stopped) throw e; addLog(message(e)); note = message(e); }
+        }
+      }
+      return [];
+    }
+
     /** true if the K2000 has this version of the program */
     function isInSynth(p) { const o = origins.get(p.hash); return !!o && o.name === p.name && !P.whyNotEditable(p) && X.same(o.data, X.programBytes(p)); }
     /** another document was opened, or its objects got other numbers */
-    function forget() { origins = new Map(); names = new Map(); }
+    function forget() { origins = new Map(); names = new Map(); sentTo.clear(); declined.clear(); heard.clear(); }
 
     function stop() {
       if (!session) return;
       const slot = session.slot, kept = session.have;
       session.stop(); session = null; release();
-      state = 'off'; detail = kept ? 'The copy is still in the K2000 as program ' + slot + '.' : ''; missing = [];
+      state = 'off'; detail = kept ? 'The copy is still in the K2000 as program ' + slot + '.' : ''; missing = []; lacks = [];
       addLog('Stopped');
       render();
     }
@@ -261,26 +371,151 @@
     }
     /**
      * Finds the objects of the file in the K2000. A file can be loaded into another bank than its own, for example
-     * keymap 200 as 300, so an object of the file is also looked for by its name at the same place in the other banks.
+     * keymap 200 as 300, so an object of the file is also looked for by its name at the same place in the other banks,
+     * and then by its name and size at every number. lacks has the ones that are not there, but are in the file.
      */
     async function find(list, s) {
-      const found = new Map(), problems = []; let bank = null;
+      const found = new Map(), problems = [], lacks = [], lists = new Map(); let bank = null;
       for (const [type, id, kind, name] of list) {
-        const here = await s.describe(type, id), is = i => i.size > 0 && i.name.trimEnd() === name;
+        const o = name === null ? null : host.objects().get(hashOf(type, id)), here = await s.describe(type, id); let silent = false;
+        const is = async i => {
+          if (!i.size || i.name.trimEnd() !== name) return false;
+          if (!i.inRam || !(o instanceof K.KKeymap) || await keymapSounds(o, i.id, s)) return true;
+          silent = true; return false;
+        };
         if (name === null) { if (!here.size) problems.push(`${kind} ${id} is not in the K2000.`); continue; }
-        if (is(here)) continue;
+        if (await is(here)) continue;
+        const made = sentTo.get(type + '.' + id);
+        if (made && await is(await s.describe(type, made.id))) { found.set(type + '.' + id, made.id); continue; }
         const banks = [2, 3, 4, 5, 6, 7, 8, 9, 1, 0]; if (bank !== null) banks.unshift(bank);
         let at = null;
         for (const b of banks) {
           const other = b * 100 + id % 100; if (!other || other === id) continue;
           const i = await s.describe(type, other);
-          if (is(i) && i.inRam) { at = other; bank = b; break; }
+          if (i.inRam && await is(i)) { at = other; bank = b; break; }
         }
-        if (at !== null) found.set(type + '.' + id, at);
-        else problems.push(here.size ? `${kind} ${id} is "${here.name.trimEnd()}" in the K2000, but "${name}" in this file.` : `${kind} ${id} (${name}) is not in the K2000.`);
+        if (at === null && o) for (const i of await everywhere(type, s, lists)) if (i.inRam && Math.abs(i.size - o.body().length) <= 1 && await is(i)) { at = i.id; break; }
+        if (at !== null) { found.set(type + '.' + id, at); continue; }
+        if (o && (type === X.TYPE.EFFECT || o instanceof K.KKeymap)) lacks.push(o);
+        problems.push(silent ? `${kind} ${id} (${name}) is in the K2000, but the sound of its samples is not. The K2000 loses it when you switch it off.` : here.size ? `${kind} ${id} is "${here.name.trimEnd()}" in the K2000, but "${name}" in this file.` : `${kind} ${id} (${name}) is not in the K2000.`);
       }
-      return { found, problems };
+      return { found, problems, lacks };
     }
+    /**
+     * The K2000 keeps the headers of its samples when it is switched off, but not their sound. This reads the start of a
+     * sample and compares it with the file; false only if it is clearly something else.
+     */
+    async function sounds(o, id, s) {
+      const key = X.TYPE.SAMPLE + '.' + o.id + '.' + id; if (heard.has(key)) return heard.get(key);
+      const index = o.headers.findIndex(h => h.needsLoad && h.data), h = o.headers[index], PARTS = 25, QUIET = 256; let good = true;
+      if (h) {
+        const at = (d, i) => (d[2 * i] << 8 | d[2 * i + 1]) << 16 >> 16;
+        try {
+          await s.loadSound(id, index, h.frames, h.samplePeriod, (n, data) => {
+            const from = Math.floor((n - 1) / 40) * 40; let loud = 0, wrong = 0;
+            for (let i = from; i < n; i++) { const x = at(h.data, i), y = at(data, i); if (Math.max(Math.abs(x), Math.abs(y)) > QUIET) { loud++; if (Math.abs(x - y) > 32) wrong++; } }
+            if (loud > 4) { good = wrong * 2 < loud; return false; }
+            return n < 40 * PARTS; // a quiet start tells nothing
+          });
+        } catch (e) { if (s.stopped) throw e; addLog(message(e)); } // the K2000 does not send protected samples
+      }
+      addLog(`Sound of sample ${o.id} of the file in sample ${id} of the K2000: ${good ? 'there or not known' : 'not there'}`);
+      heard.set(key, good); return good;
+    }
+    /** looks at the first samples of a keymap in the K2000. If the sample memory was lost, none of them has its sound. */
+    async function keymapSounds(k, id, s) {
+      const key = X.TYPE.KEYMAP + '.' + k.id + '.' + id; if (heard.has(key)) return heard.get(key);
+      let good = true;
+      const mine = k.dependants().map(h => host.objects().get(h)).filter(o => o instanceof K.KSample && O.hasSound(o) && O.framesOf(o));
+      if (mine.length) {
+        const there = await s.loadObject(X.TYPE.KEYMAP, id), pairs = there && there.data ? O.samePlaces(k, there.data) : null;
+        for (const o of mine.slice(0, 3)) if (good && pairs && pairs.has(o.id)) {
+          const to = pairs.get(o.id), i = await s.describe(X.TYPE.SAMPLE, to);
+          good = i.size > 0 && (!i.inRam || await sounds(o, to, s));
+        }
+      }
+      heard.set(key, good); return good;
+    }
+    const hashOf = (type, id) => type === X.TYPE.EFFECT ? P.effectHash(effectByte(id)) : K.makeHash(id, type === X.TYPE.KEYMAP ? K.T_KEYMAP : K.T_SAMPLE);
+    /** all objects of a type from 200 to 999; lists keeps them */
+    async function everywhere(type, s, lists) {
+      if (!lists.has(type)) { const all = []; for (let b = FIRST_BANK; b <= LAST_BANK; b++) all.push(...await s.list(type, b)); lists.set(type, all); }
+      return lists.get(type);
+    }
+
+    // ---------------------------------------------------------------- sending objects of the file to the K2000
+    const typeOf = o => o instanceof K.KKeymap ? X.TYPE.KEYMAP : o instanceof K.KSample ? X.TYPE.SAMPLE : X.TYPE.EFFECT;
+    const kindOf = o => o instanceof K.KKeymap ? 'Keymap' : o instanceof K.KSample ? 'Sample' : 'Effect';
+    const nameIn = o => X.asciiName(o.name) || kindOf(o);
+    /** the samples of these keymaps: { samples: the ones to send, there: Map id -> id in the K2000, problems } */
+    async function samplesFor(keymaps, s, show, wanted) {
+      const samples = [], there = new Map(), problems = [], lists = new Map(), users = new Map();
+      for (const k of keymaps) for (const h of k.dependants()) if (!users.has(h)) users.set(h, k);
+      for (const [hash, k] of [...users].sort((a, b) => a[0] - b[0])) {
+        if (!wanted()) return null;
+        const id = K.hashID(hash), o = host.objects().get(hash), type = X.TYPE.SAMPLE, here = await s.describe(type, id);
+        show(`Looking for sample ${id}…`);
+        if (!o) { if (!here.size) problems.push(`Sample ${id} is not in this file and not in the K2000. Keymap ${k.id} (${k.name}) uses it.`); continue; }
+        /** the same name is not enough here: the headers must be the same too */
+        const is = async i => i.size > 0 && i.name.trimEnd() === nameIn(o) && i.inRam && O.sameSample(o, (await s.loadObject(type, i.id)).data) && sounds(o, i.id, s);
+        const made = sentTo.get(type + '.' + id); let at = null;
+        if (await is(here)) at = id;
+        else if (made && await is(await s.describe(type, made.id))) at = made.id;
+        else for (const i of await everywhere(type, s, lists)) if (await is(i)) { at = i.id; break; }
+        if (at !== null) there.set(id, at);
+        else if (O.hasSound(o) && O.framesOf(o) <= X.MAX_DUMP) samples.push(o);
+        else problems.push(O.hasSound(o) ? `Sample ${id} (${o.name}) is too large for MIDI.` : `This file does not have the sound of sample ${id} (${o.name}).`);
+      }
+      return wanted() ? { samples, there, problems } : null;
+    }
+    /** offers to send these keymaps and effects, with their samples: true if they were sent, false to go on without them, null after Cancel */
+    async function sendLacks(objects, s) {
+      const effects = objects.filter(o => typeOf(o) === X.TYPE.EFFECT), keymaps = objects.filter(o => typeOf(o) === X.TYPE.KEYMAP), stopped = [];
+      const skip = () => { for (const o of objects) declined.add(typeOf(o) + '.' + o.id); return false; };
+      const need = await progress('Reading from the K2000', (show, wanted) => samplesFor(keymaps, s, show, wanted)); if (!need) return null;
+      const { samples, there, problems } = need, all = samples.reduce((n, o) => n + O.framesOf(o), 0), seconds = X.dumpSeconds(all), free = await s.memory();
+      const bytes = [...effects, ...keymaps, ...samples].reduce((n, o) => n + o.body().length + 64, 0), full = !free ? '' : all > free.words ? `The samples need ${bytesText(2 * all)}, but the K2000 has only ${bytesText(2 * free.words)} of free sample memory.` : bytes + 8192 > free.objects ? 'The K2000 has not enough free program memory for these objects.' : '';
+      const line = o => `${kindOf(o)} ${o.id} ${o.name}` + (o instanceof K.KSample && O.framesOf(o) ? ' · ' + bytesText(2 * O.framesOf(o)) : '');
+      const go = await host.dialog('Send Objects to the K2000', `<p>The program uses these objects, but the K2000 does not have them, or lost their sound:</p>${list([...keymaps, ...samples, ...effects].map(line))}
+        ${problems.length ? `<p class="ks-error">KurzFiler cannot send these samples, so parts of the program can be silent:</p>${list(problems)}` : ''}
+        ${full ? `<p class="ks-error">${esc(full)} Delete objects there that you do not need, and then try again.</p>` : `<p>KurzFiler sends them to free numbers and does not change other objects.${all ? ` This takes ${minutes(seconds)}${seconds < 45 ? '' : ', because MIDI is slow'}.` : ''}</p>`}
+        ${all ? '<p class="hint">The K2000 loses its samples when you switch it off. For large samples, it is quicker to load the file from the disk of the K2000.</p>' : ''}`,
+        [{ label: 'Continue Without Them', value: 'skip', left: true }, { label: 'Cancel', cancel: true }, ...(full ? [] : [{ label: 'Send', primary: true, value: 'send' }])]);
+      if (go === 'skip') return skip();
+      if (go !== 'send') return null;
+      let done = 0;
+      try {
+        const complete = await progress('Sending to the K2000', async (show, wanted) => {
+          /** the number of the file if it is free, or else the next free one */
+          const number = async o => {
+            const type = typeOf(o), allowed = id => type !== X.TYPE.EFFECT || effectByte(id) !== undefined, id = await s.firstFree(Math.max(200, o.id), type, allowed) ?? await s.firstFree(200, type, allowed);
+            if (id === null) throw new Error(`The K2000 has no free ${kindOf(o).toLowerCase()} number from 200 to 999.`);
+            return id;
+          };
+          const sent = (o, id) => { sentTo.set(typeOf(o) + '.' + o.id, { id, name: nameIn(o) }); addLog(`${kindOf(o)} ${o.id} of the file is ${id} in the K2000`); };
+          for (const o of effects) { if (!wanted()) return false; show(line(o)); const id = await number(o); await s.sendObject(X.TYPE.EFFECT, id, nameIn(o), o.body()); sent(o, id); }
+          for (const o of samples) {
+            if (!wanted()) return false;
+            show(line(o)); const id = await number(o), start = done, first = o.headers.find(h => h.needsLoad);
+            if (!await s.sendSample(id, nameIn(o), O.soundOf(o), first ? first.samplePeriod : 0, at => O.sampleBody(o, at), n => { done = start + n; show(`Sample ${id} ${o.name}: ${minutes(X.dumpSeconds(all - done))} left. Do not switch off the K2000.`, done / all); return wanted(); })) { stopped.push(id); return false; }
+            sent(o, id); there.set(o.id, id);
+          }
+          // a keymap comes after its samples, so that the K2000 never has one without them
+          for (const o of keymaps) { if (!wanted()) return false; show(line(o)); const id = await number(o), k = O.moveKeymap(o, there); await s.sendObject(X.TYPE.KEYMAP, id, nameIn(o), k.body(), back => O.sameKeymap(k, back)); sent(o, id); }
+          return true;
+        });
+        if (complete) { host.toast('The K2000 has the objects of the program now'); return true; }
+        const r = await host.dialog('You stopped the transfer', `<p>The K2000 does not have all the objects of the program.</p>${stopped.length ? `<p>Sample ${stopped[0]} “New Sample” there is not complete. Delete it on the K2000.</p>` : ''}`, [{ label: 'Continue Without Them', value: 'skip', left: true }, { label: 'OK', cancel: true, primary: true }]);
+        return r === 'skip' ? skip() : null;
+      } catch (e) {
+        if (s.stopped) throw e;
+        addLog(message(e));
+        const r = await host.dialog('Could not send the objects', `<p>${esc(message(e))}</p>`, [{ label: 'Continue Without Them', value: 'skip', left: true }, { label: 'OK', cancel: true, primary: true }]);
+        return r === 'skip' ? skip() : null;
+      }
+    }
+    /** the byte that a program has for an effect number */
+    function effectByte(id) { for (let b = 1; b < 128; b++) if (P.effectID(b) === id) return b; }
     /** the program with the numbers that its keymaps and effect have in the K2000; the file is not changed */
     function moved(p, places) {
       if (!places.size) return p;
@@ -288,7 +523,7 @@
       const put = (l, fd, id, value) => { if (id !== undefined && value !== undefined) p = P.set(p, l, fd, value); };
       for (let l = 0; l < p.numLayers(); l++) for (const fd of [k1, k2]) { const to = places.get(X.TYPE.KEYMAP + '.' + P.get(p, l, fd)); put(l, fd, to, to); }
       const to = places.get(X.TYPE.EFFECT + '.' + P.effectID(P.get(p, P.PROGRAM, fx)));
-      if (to !== undefined) { let raw; for (let b = 1; b < 128; b++) if (P.effectID(b) === to) { raw = b; break; } put(P.PROGRAM, fx, to, raw); }
+      if (to !== undefined) put(P.PROGRAM, fx, to, effectByte(to));
       return p;
     }
     /** finds what the program needs, if that is not known yet, and then sends the program */
@@ -298,7 +533,16 @@
         checked = key; finding = true;
         let r; try { r = await find(list, s); } catch (e) { if (session === s && checked === key) { finding = false; stop(); state = 'stopped'; detail = e.message; render(); } return; }
         if (session !== s || checked !== key) return; // stopped, or a newer program needs other objects
-        finding = false; places = r.found; missing = r.problems;
+        const isNew = o => !declined.has(typeOf(o) + '.' + o.id);
+        if (r.lacks.some(isNew) && !busy) {
+          let sent = false; busy = 'Sending objects to the K2000…'; render(); host.sync();
+          try { sent = await sendLacks(r.lacks, s); if (sent && session === s) r = await find(list, s); }
+          catch (e) { if (session === s) { stop(); state = 'stopped'; detail = message(e); } }
+          finally { busy = ''; if (session === s && sent === null) stop(); render(); host.sync(); }
+          if (session !== s) { finding = false; return; }
+          if (checked !== key) return;
+        }
+        finding = false; places = r.found; missing = r.problems; lacks = r.lacks;
         if (!last) return;
         p = last; render();
       } else if (finding) return; // the newest program is sent when the objects are found
@@ -375,7 +619,9 @@
     }
     async function explain() {
       const r = await host.dialog('Objects That Do Not Match', `<p>The program plays objects that are different or missing in the K2000, so it can sound wrong or be silent there:</p><ul>${missing.map(x => '<li>' + esc(x) + '</li>').join('')}</ul>
-        <p class="hint">Load this file into the K2000 one time, into any bank. Then check again.</p>`, [{ label: 'Close', cancel: true }, { label: 'Check Again', primary: true }]);
+        <p class="hint">${lacks.length ? 'KurzFiler can send the objects of this file to the K2000. You can also load this file from the disk of the K2000, into any bank, and then check again.' : 'Load the file that has these objects into the K2000 one time, into any bank. Then check again.'}</p>`,
+        [{ label: 'Close', cancel: true }, { label: 'Check Again', value: 'check', primary: !lacks.length }, ...(lacks.length ? [{ label: 'Send to K2000…', value: 'send', primary: true }] : [])]);
+      if (r === 'send') declined.clear();
       if (r && session && last) { checked = null; send(last); }
     }
     el.addEventListener('click', e => { if (e.target.id === 'lv-hold') hold(); else if (e.target.id === 'lv-why') explain(); });
@@ -394,6 +640,6 @@
     });
     window.addEventListener('pagehide', () => { if (session) stop(); });
 
-    return { follow, toggle, settings, isOn, render, openFromSynth, saveToSynth, isInSynth, fromSynth: () => origins.size > 0, forget, busy: () => !!busy, nameOf: (type, id) => names.get(type + '.' + id), log: () => log.slice() };
+    return { follow, toggle, settings, isOn, render, openFromSynth, saveToSynth, gather, isInSynth, fromSynth: () => origins.size > 0, forget, busy: () => !!busy, nameOf: (type, id) => names.get(type + '.' + id), log: () => log.slice() };
   };
 })();

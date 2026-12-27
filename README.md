@@ -10,6 +10,7 @@ KurzFiler for macOS can do these tasks:
 - Make and edit K2000 programs.
 - Send the program to a K2000 through MIDI while you edit it. Thus, you can hear each change.
 - Open programs from the memory of a K2000, edit them, and save them in the K2000 again.
+- Send and receive the keymaps, samples and effect of a program through MIDI.
 
 ![KurzFiler shows a sample and its waveform](docs/screenshot-sample.png)
 
@@ -76,22 +77,37 @@ This function is new. We did a test with a K2000 that has OS 3.87. The K2000 pla
 
 You must have a MIDI interface. Connect it to the **MIDI In** and **MIDI Out** connectors of the K2000.
 
-1. If the program uses keymaps, samples or effects from its file, load the file into the K2000 one time. Select an empty bank, and use the **Append** method.
-2. Set the K2000 to Program mode.
-3. Open the program in KurzFiler.
-4. Click **Hear on K2000** below the editor.
+1. Set the K2000 to Program mode.
+2. Open the program in KurzFiler.
+3. Click **Hear on K2000** below the editor.
+4. If KurzFiler shows a list of objects that the K2000 does not have, click **Send**. Refer to [Send keymaps, samples and effects](#send-keymaps-samples-and-effects).
 5. Play the keyboard, or click **Hold Note**.
 6. Change the parameters.
 7. To keep the changes on your Mac, click **Save to File** at the top right.
 
-KurzFiler finds each keymap and effect by its name and by the last two digits of its number. It does not change the numbers in your file.
+KurzFiler finds each keymap and effect in the K2000 by its name. It does not change the numbers in your file.
 
 KurzFiler makes a copy of the program in the K2000. The copy gets the highest free number from 900 thru 999. KurzFiler selects this copy on the MIDI channel and sends each change to it. It does not change your other programs, and it does not delete objects. When you click **Stop**, the copy stays in the K2000.
 
 - **Play after each change** plays a short note each time that you change a parameter.
 - **MIDI Settings** shows the MIDI interface, the MIDI channel, the SysEx ID and a list of the MIDI messages.
-- If the K2000 does not have a keymap or effect that the program uses, KurzFiler shows a message.
+- If the K2000 does not have a keymap or effect that the program uses, KurzFiler shows a message. If the object is in your file, KurzFiler can send it.
 - If the K2000 selects a different program, set **PChgType** to **Extended** or **Kurzweil**. This parameter is on the **XMIT** page of the K2000 MIDI mode.
+
+### Send keymaps, samples and effects
+
+![The window shows the objects that the K2000 does not have](docs/screenshot-send.png)
+
+A program can use keymaps, samples and an effect from its file. If the K2000 does not have them, the program is silent or has an incorrect sound. When you click **Hear on K2000** or **Save to K2000**, KurzFiler finds the objects that are missing and shows a list of them. Click **Send** to send them through MIDI.
+
+- KurzFiler writes only to free numbers from 200 thru 999. It uses the number from your file if that number is free. It does not replace or delete your objects.
+- If an object gets a different number, KurzFiler changes the references in the K2000. It does not change your file.
+- KurzFiler reads each object again to make sure that it is correct. For samples, it compares only the data about the sample, not all of the sound.
+- MIDI is slow. One second of a mono sample at 44.1 kHz is approximately 52 seconds of MIDI data. For large samples, it is better to load the file from the disk of the K2000. Select an empty bank, and use the **Append** method.
+- The K2000 does not keep the sound of its samples when you set the power to off. KurzFiler finds this condition and can send the samples again. The old objects stay in the K2000. Delete them there if you do not need them.
+- If you stop a transfer, an incomplete sample can stay in the K2000. KurzFiler tells you its number. Delete it on the K2000.
+
+This function is new. We did a test with a K2000 that has OS 3.87. KurzFiler found the missing objects of a program and sent them. Then the program had the correct sound. We did the other tests with a simulated K2000.
 
 ### Edit programs that are in a K2000
 
@@ -111,7 +127,7 @@ You can edit a program that is in your K2000 but not on your Mac. This function 
 8. Select one of these functions:
    - **To a new program number**: KurzFiler saves the program with a free number. The initial program does not change.
    - **Replace program**: The new version replaces the initial program.
-   - **To a .KRZ file on this Mac**: The file contains only the program. The keymaps, samples and effects stay in the K2000.
+   - **To a .KRZ file on this Mac**: The file contains the program and its keymaps, samples and effect.
 9. Click **Save**.
 
 To save a program from a file in the K2000, click the arrow adjacent to **Save to File**. Then click **Save to K2000**.
@@ -125,6 +141,16 @@ When you replace a program, KurzFiler does these steps:
 To get the initial program back, undo your changes and replace the program again. You can do this until you open a different file.
 
 You cannot replace a ROM program of the K2000. Save it with a new number.
+
+### The samples in the file
+
+KurzFiler reads the keymaps, the effects and the data about the samples from the K2000. The file does not contain ROM objects, because each K2000 has them. If the program uses samples from the sample memory (RAM), KurzFiler shows a list of them. Select one of these functions:
+
+- **Get them from a .KRZ file on this Mac**: Select the file that you loaded into the K2000. The samples are the same as in that file.
+- **Read them from the K2000 through MIDI**: This is slow. One second of a mono sample at 44.1 kHz is approximately 52 seconds of MIDI data. OS 3.87 also does not send one low bit of each value. The difference is very small.
+- **Save without these samples**: The file does not contain the samples.
+
+The K2000 does not send samples that have copy protection. If the file cannot contain an object, KurzFiler tells you before it saves the file. On a real K2000 with OS 3.87, KurzFiler saved a program with a sample that it read through MIDI. The program operated correctly when we loaded the file again. We used only a simulated K2000 for the test of samples from a .KRZ file.
 
 | Keymap view | Dark mode |
 |---|---|
@@ -159,7 +185,8 @@ xattr -dr com.apple.quarantine /Applications/KurzFiler.app
 |---|---|
 | `app/krz-core.js` | The file-format library. It reads and writes K2x00 files, imports and exports audio, and does all the operations on objects. It has no dependencies. It operates in Node and in a web browser. |
 | `app/k2-program.js` | The parameters of K2000 programs: names, ranges, the values on the screen, algorithms and functions. It also has the operations that change a program. It operates in Node and in a web browser. |
-| `app/k2-sysex.js` | The MIDI System Exclusive messages of the K2000, and the session that keeps a copy of the program in the instrument. The session also lists, reads and saves programs. It operates in Node and in a web browser. |
+| `app/k2-objects.js` | Changes keymaps, effects and samples from the form in a file to the form in the K2000, and the reverse. It operates in Node and in a web browser. |
+| `app/k2-sysex.js` | The MIDI System Exclusive messages of the K2000, and the session that keeps a copy of the program in the instrument. The session also lists, reads and saves programs, and sends keymaps, effects and samples. It operates in Node and in a web browser. |
 | `app/live-panel.js` | The bar that connects the program editor to a K2000. It also has the windows that open and save the programs of the K2000. |
 | `app/program-editor.js` | The user interface of the program editor. |
 | `app/index.html`, `app.js`, `app.css` | The user interface. It also operates in a web browser. To use it in a web browser, open `app/index.html`. In a web browser, the application downloads files. It does not show save dialogs. |
@@ -194,7 +221,7 @@ To start the application from the source code, install Electron. Then type `elec
 
 The tests compare the results of this application with the results of the original KurzFiler. The test harness `test/Ref.java` operates the original KurzFiler classes without a user interface. The script `difftest.js` compares their output with the output of this application. Where possible, it compares the files byte by byte.
 
-Five tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `livetest.js`, `livepaneltest.js` and `synthtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
+Six tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `livetest.js`, `livepaneltest.js`, `synthtest.js` and `sendtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
 
 ```sh
 node test/programtest.js
@@ -202,6 +229,7 @@ node test/livetest.js
 node test/editortest.js    # Playwright for Node is necessary
 node test/livepaneltest.js # Playwright for Node is necessary
 node test/synthtest.js     # Playwright for Node is necessary
+node test/sendtest.js      # Playwright for Node is necessary
 ```
 
 To do the other tests, type these commands:
@@ -222,13 +250,13 @@ The GitHub workflow `.github/workflows/release.yml` builds the DMG file on a mac
 To make a release, do these steps:
 
 1. Set the new version number in `app/package.json`.
-2. Write the release text in `docs/release-notes/v<version>.md`. For example, `docs/release-notes/v2.2.0.md`.
+2. Write the release text in `docs/release-notes/v<version>.md`. For example, `docs/release-notes/v2.3.0.md`.
 3. Commit the changes and push them to `main`.
 4. Make a tag with the same version number, and push it:
 
    ```sh
-   git tag v2.2.0
-   git push origin v2.2.0
+   git tag v2.3.0
+   git push origin v2.3.0
    ```
 
 The workflow builds the DMG file and publishes the release. It adds the SHA-256 checksum to the release text.
@@ -236,7 +264,7 @@ The workflow builds the DMG file and publishes the release. It adds the SHA-256 
 As an alternative to step 4, make the tag on the GitHub website:
 
 1. Open the **Releases** page of the repository, and click **Draft a new release**.
-2. Type the new tag, for example `v2.2.0`. Make sure that the target is `main`.
+2. Type the new tag, for example `v2.3.0`. Make sure that the target is `main`.
 3. Click **Publish release**.
 
 The workflow then adds the title, the release text and the DMG file to this release. The release does not have the DMG file until the workflow is completed.

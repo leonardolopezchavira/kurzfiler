@@ -380,3 +380,5 @@ body.editing .sidebar, body.editing .listpane, body.editing .inspector { display
 #ks-find { width: 100%; }
 #ks-id { width: 74px; display: inline-block; margin-left: 6px; }
 .ks-error { color: var(--danger); }
+.ks-items { max-height: 132px; overflow: auto; margin: 6px 0 10px; padding-left: 20px; font-size: 12px; color: var(--muted); }
+#ks-bar { width: 100%; accent-color: var(--accent-line); }
