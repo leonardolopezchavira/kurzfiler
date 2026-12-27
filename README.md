@@ -178,7 +178,7 @@ To start the application from the source code, install Electron. Then type `elec
 
 The tests compare the results of this application with the results of the original program. The test harness `test/Ref.java` operates the original KurzFiler classes without a user interface. The script `difftest.js` compares their output with the output of this application. Where possible, it compares the files byte by byte.
 
-Four tests do not use the original program. `programtest.js` does tests of the program settings. `editortest.js` operates the program editor in a web browser. `livetest.js` and `livepaneltest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your own files with `editortest.js`, type a folder for screenshots and then the names of the files.
+Five tests do not use the original program. `programtest.js` does tests of the program settings. `editortest.js` operates the program editor in a web browser. `livetest.js`, `livepaneltest.js` and `synthtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your own files with `editortest.js`, type a folder for screenshots and then the names of the files.
 
 ```sh
 node test/programtest.js
