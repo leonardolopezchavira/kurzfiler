@@ -81,6 +81,7 @@ The graph shows the keys from C0 thru G10. Each block is a key range. If the key
 - To make a new key range, drag across the keys. Then change the sample, the tuning or the volume.
 - To use a different sample, select it from the list. The list shows the samples of the file and the ROM samples of the K2000.
 - To use an audio file, click **Import Audio File**. KurzFiler adds the sample to the file and to the selected keys.
+- To remove a sample from the keymap, select one of its key ranges and click **Remove Sample**. Its keys become silent. If no other keymap uses the sample, KurzFiler can also delete it from the file. KurzFiler does not delete samples from the K2000.
 - If a sample has more than one root key, click **Use All Root Keys**. Then each key plays the sound with the nearest root key.
 - Click **Original Pitch** to hear the sample at its recorded pitch on the low key.
 - To add a velocity range, click **Add** on the left. Then select its softest and loudest levels.

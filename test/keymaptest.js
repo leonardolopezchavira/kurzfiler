@@ -43,6 +43,9 @@ const three = M.addVelocity(v, 0); ok('a third one can be put between them', M.r
 ok('deleting one gives its levels to a neighbour', M.ranges(M.deleteVelocity(three, 1)).map(r => r.lo + '-' + r.hi).join() === '0-5,6-7' && same(M.deleteVelocity(three, 1).body(), v.body()) && M.ranges(M.deleteVelocity(v, 0))[0].hi === 7);
 ok('the last one stays', (() => { try { M.deleteVelocity(k, 0); } catch (e) { return true; } })());
 
+{
+  const r = M.removeSample(v, 203); ok('a sample can be removed from all velocity ranges', M.ranges(r).every(x => x.keys.every(e => e.sid !== 203)) && M.zones(M.ranges(r).at(-1).keys).some(z => z.entry.sid === 168 && z.entry.vol === 0) && same(reread(r).body(), r.body()) && M.removeSample(v, 999) === v);
+}
 // ---- other forms of keymaps
 const one = new K.KKeymap(K.makeHash(210, 37), 'One Entry'); Object.assign(one, { method: 0x11, centsPerEntry: 32767, entriesPerVel: 0, sampleId: 20, maps: [[{ tuning: -300, vol: 0, sid: 0, ss: 8 }]] });
 ok('a keymap with one entry for all keys can be read and changed', is(one, ['C0 G10 20 8 -300 0']) && is(M.assign(one, 0, 0, 11, 168, 1), ['C0 B0 168 1 -300 0', 'C1 G10 20 8 -300 0']));
