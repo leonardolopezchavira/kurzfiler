@@ -74,6 +74,15 @@ function wav() { const n = 2000, b = Buffer.alloc(44 + 2 * n); b.write('RIFF', 0
   await page.selectOption('#ke-sample', '1'); ok('a built-in sample can be chosen', (await zones()).some(x => x[2] === 1)); await undo();
   const [fc] = await Promise.all([page.waitForEvent('filechooser'), doing('import')]); await fc.setFiles({ name: 'Bell.wav', mimeType: 'audio/wav', buffer: wav() });
   await page.waitForFunction(() => document.querySelector('#ke-sid').value === '200'); ok('an audio file becomes a sample of the range', (await zones())[1][2] === 200 && await page.evaluate(() => kf.state.objects.get(KRZ.makeHash(200, 38)).name.toLowerCase().startsWith('bell')), [await zones(), await page.evaluate(() => kf.state.objects.get(KRZ.makeHash(200, 38)).name)]); await shot('keymap-3-import');
+  const files200 = () => page.evaluate(() => [kf.state.objects.has(KRZ.makeHash(200, 38)), kf.state.objects.has(KRZ.makeHash(229, 38))]);
+  await doing('remove'); await dialog('Remove Sample'); await shot('keymap-9-remove'); ok('the keys are named before a sample is removed', (await page.textContent('#dlg-body')).includes('C3 – B4')); await button('Cancel'); ok('Cancel keeps it', (await zones())[1][2] === 200);
+  await doing('remove'); await dialog('Remove Sample'); await button('Remove'); await page.waitForFunction(() => document.querySelector('#ke-sid').value === '168');
+  ok('an added sample can be removed from the keymap and the file', same((await zones()).map(z => z[2]), [168, 229]) && same(await files200(), [false, true]) && await page.isDisabled('[data-do=remove]'), await zones());
+  await undo(); ok('one undo brings both back', (await zones())[1][2] === 200 && (await files200())[0]);
+  await click(50); await doing('remove'); await dialog('Remove Sample'); await page.uncheck('#ke-delete'); await button('Remove'); await page.waitForFunction(() => document.querySelector('#ke-sid').value === '168'); ok('it can stay in the file', (await files200())[0]); await undo();
+  await page.evaluate(() => { const k = kf.state.objects.get(kf.keymapEditor.hash()).clone(); k.hash = KRZ.makeHash(290, 37); k.name = 'Other'; kf.state.objects.set(k.hash, k); });
+  await click(50); await doing('remove'); await dialog('Remove Sample'); ok('a sample of another keymap stays in the file', !await page.isVisible('#ke-delete') && (await page.textContent('#dlg-body')).includes('keymap 290 Other')); await button('Remove'); await page.waitForFunction(() => document.querySelector('#ke-sid').value === '168'); ok('and is only removed from this one', (await files200())[0]); await undo();
+  await page.evaluate(() => kf.state.objects.delete(KRZ.makeHash(290, 37))); await click(50);
   await undo(); ok('one undo removes both', same(await zones(), start) && await page.evaluate(() => !kf.state.objects.has(KRZ.makeHash(200, 38))));
 
   // velocity ranges

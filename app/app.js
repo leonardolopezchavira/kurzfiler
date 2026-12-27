@@ -401,6 +401,15 @@
       change('Import Sample', m => { m.set(c.hash, c); m.set(h, assign(c.id, 1)); });
       toast('Imported ' + c.name + ' as sample ' + c.id);
     },
+    /** takes a sample out of the keymap, and out of the file too if the user wants that and no other keymap uses it */
+    async removeSample(sid, name, places) {
+      const h = keymapEditor.hash(), sh = K.makeHash(sid, K.T_SAMPLE), others = K.users(state.objects, sh).filter(x => x !== h).map(x => state.objects.get(x)), mine = state.objects.has(sh), keys = [...new Set(places)];
+      const r = await dialog('Remove Sample', `<p>Remove sample <b>${sid} ${esc(name)}</b> from this keymap? These keys become silent: ${keys.slice(0, 6).join(', ')}${keys.length > 6 ? ' and ' + (keys.length - 6) + ' more' : ''}.</p>${!mine ? '' : others.length ? `<p class="hint">The sample stays in the file, because ${others.length === 1 ? 'keymap ' + others[0].id + ' ' + esc(others[0].name) + ' uses' : others.length + ' other keymaps use'} it.</p>` : '<label class="lv-check"><input type="checkbox" id="ke-delete" checked><span>Also delete the sample from the file<small>No other keymap uses it.</small></span></label>'}`,
+        [{ label: 'Cancel', cancel: true }, { label: 'Remove', primary: true, collect: b => ({ all: !!$('#ke-delete:checked', b) }) }]);
+      if (!r || keymapEditor.hash() !== h) return;
+      change('Remove Sample', m => { m.set(h, M.removeSample(m.get(h), sid)); if (r.all) m.delete(sh); });
+      toast('Removed sample ' + sid + (r.all ? ' from the keymap and the file' : ' from the keymap'));
+    },
     copyFor(program, h) {
       const k = copyKeymap(program, h); keymapEditor.close(); openKeymap(k, program);
     },
@@ -886,7 +895,7 @@
       }
     },
     about: {
-      enabled: () => true, run: () => alertBox('About KurzFiler', `<div class="about"><div class="empty-mark">K</div><b style="font-size:16px">KurzFiler for macOS</b><br><small>Version 2.4 · native Apple Silicon</small>
+      enabled: () => true, run: () => alertBox('About KurzFiler', `<div class="about"><div class="empty-mark">K</div><b style="font-size:16px">KurzFiler for macOS</b><br><small>Version 2.4.1 · native Apple Silicon</small>
         <p>KurzFiler is a file manager for the Kurzweil K2000, K2500 and K2600 instruments. It also edits K2000 programs.</p>
         <p><small>It is a new version of KurzFiler by Marc Halbrügge and Sven Thoennissen (2001–2008).<br>Free software under the GNU General Public License, version 3 or later.</small></p></div>`)
     },
