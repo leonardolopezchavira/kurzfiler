@@ -133,7 +133,7 @@ This function has these limits:
 - KurzFiler does not copy the KDFX studio of a K2500 or K2600 program.
 - You can copy layers only between K2000 programs.
 
-This function is new. We did not load a file with copied objects into a K2000.
+This function is new. We did a test with a K2000 that has OS 3.87. A file with copied programs operated correctly.
 
 ### Hear changes on a K2000
 
