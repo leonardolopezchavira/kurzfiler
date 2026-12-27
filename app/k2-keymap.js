@@ -155,6 +155,11 @@
     return change(k, r, lo, hi, e => ({ [field]: e[field] + by }));
   }
   const assign = (k, r, lo, hi, sid, ss) => change(k, r, lo, hi, () => ({ sid, ss }));
+  /** takes a sample out of all velocity ranges. As on the K2000, keys without a sample play the built-in silence. */
+  function removeSample(k, sid) {
+    const list = ranges(k); if (sid === SILENCE || !list.some(r => r.keys.some(e => e.sid === sid))) return k;
+    return build(k, list.map(r => ({ lo: r.lo, hi: r.hi, keys: r.keys.map(e => e.sid === sid ? { sid: SILENCE, ss: 1, tuning: 0, vol: 0 } : e) })));
+  }
   /** the sound whose root key is nearest to a key */
   const nearest = (roots, key) => roots.reduce((a, b) => Math.abs(b.root - noteOf(key)) < Math.abs(a.root - noteOf(key)) ? b : a);
   /** gives each key the sound of a sample whose root key is nearest */
@@ -198,6 +203,6 @@
 
   return {
     KEYS, LEVELS, SILENCE, COARSE, FINE, VOLUME, romSamples, sample, noteOf, keyName, parseKey, coarse, fine, whyNotEditable, ranges, zones, zoneAt,
-    change, shift, assign, spread, nearest, originalPitch, resize, addVelocity, deleteVelocity, setCrossover, newKeymap
+    change, shift, assign, removeSample, spread, nearest, originalPitch, resize, addVelocity, deleteVelocity, setCrossover, newKeymap
   };
 });

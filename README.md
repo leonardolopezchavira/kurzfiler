@@ -82,12 +82,13 @@ The graph shows the keys from C0 thru G10. Each block is a key range. If the key
 - To make a new key range, drag across the keys. Then change the sample, the tuning or the volume.
 - To use a different sample, select it from the list. The list shows the samples of the file and the ROM samples of the K2000.
 - To use an audio file, click **Import Audio File**. KurzFiler adds the sample to the file and to the selected keys.
+- To remove a sample from the keymap, select one of its key ranges and click **Remove Sample**. Its keys become silent. If no other keymap uses the sample, KurzFiler can also delete it from the file. KurzFiler does not delete samples from the K2000.
 - If a sample has more than one root key, click **Use All Root Keys**. Then each key plays the sound with the nearest root key.
 - Click **Original Pitch** to hear the sample at its recorded pitch on the low key.
 - To add a velocity range, click **Add** on the left. Then select its softest and loudest levels.
 - You can undo each change.
 
-More than one program can use the same keymap. The list on the left shows these programs. When you open such a keymap from a program, KurzFiler asks you a question. Click **Use a Copy** to change only that program. Click **Change All Programs** to change all the programs that use the keymap. If you open the keymap from the list of objects, the changes go to all these programs.
+More than one program can use the same keymap. The list on the left shows these programs. When you open such a keymap from a program, KurzFiler shows a question. Click **Use a Copy** to change only that program. Click **Change All Programs** to change all the programs that use the keymap. If you open the keymap from the list of objects, the changes go to all these programs.
 
 If the keymap is not in your file, KurzFiler can read it from the K2000. If it is a ROM keymap, KurzFiler makes a copy with a new number.
 
@@ -95,7 +96,7 @@ When you click **Hear on K2000**, KurzFiler sends a copy of the keymap with the 
 
 The editor has these limits:
 
-- It cannot divide a keymap into two keymaps, or join two keymaps.
+- It cannot divide a keymap into two keymaps, or make one keymap from two keymaps.
 - It does not change the start, the end or the loop of a sample.
 - The keymap editor of the K2000 accepts a maximum of three velocity ranges. KurzFiler accepts eight.
 
@@ -323,13 +324,13 @@ The GitHub workflow `.github/workflows/release.yml` builds the DMG file on a mac
 To make a release, do these steps:
 
 1. Set the new version number in `app/package.json`.
-2. Write the release text in `docs/release-notes/v<version>.md`. For example, `docs/release-notes/v2.4.0.md`.
+2. Write the release text in `docs/release-notes/v<version>.md`. For example, `docs/release-notes/v2.4.1.md`.
 3. Commit the changes and push them to `main`.
 4. Make a tag with the same version number, and push it:
 
    ```sh
-   git tag v2.4.0
-   git push origin v2.4.0
+   git tag v2.4.1
+   git push origin v2.4.1
    ```
 
 The workflow builds the DMG file and publishes the release. It adds the SHA-256 checksum to the release text.
@@ -337,7 +338,7 @@ The workflow builds the DMG file and publishes the release. It adds the SHA-256 
 As an alternative to step 4, make the tag on the GitHub website:
 
 1. Open the **Releases** page of the repository, and click **Draft a new release**.
-2. Type the new tag, for example `v2.4.0`. Make sure that the target is `main`.
+2. Type the new tag, for example `v2.4.1`. Make sure that the target is `main`.
 3. Click **Publish release**.
 
 The workflow then adds the title, the release text and the DMG file to this release. The release does not have the DMG file until the workflow is completed.
