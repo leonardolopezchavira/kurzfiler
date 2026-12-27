@@ -119,6 +119,43 @@ const count = (k, w) => k.log.filter(x => x.startsWith(w)).length;
     f.damage = true; r = (await load(200))[0]; m = await fails(connect(f).saveProgram(200, 'Lead', edited, r)); ok('a bad test copy leaves the original alone', X.same(at(200), bytes) && count(f, 'WRITE 132 200') === 0, m);
   }
 
+  // the other objects of a program, for a file
+  {
+    const O = require('../app/k2-objects.js'), f = new Fake(), c = connect(f), H = K.makeHash, eq = X.same;
+    const km = (maps, velo, more) => { const k = new K.KKeymap(H(212, 37), 'Lead KM'); Object.assign(k, { method: 0x13, entrySizeField: 5, maps, velo }, more); return k; };
+    const level = (sid, tune) => Array.from({ length: 128 }, (_, i) => ({ tuning: tune ? i * 7 - 300 : 0, vol: 0, sid: sid(i), ss: 1 }));
+    const two = km([level(i => i < 60 ? 210 : 211, true), level(() => 210, true)], [0, 0, 0, 1, 1, 1, 1, 1]), one = km([level(() => 210)], Array(8).fill(0), { method: 1, sampleId: 210 });
+    f.put(133, 212, 'Lead KM', two.body()); f.put(133, 213, 'One', one.body()); f.put(133, 1, 'Piano', one.body(), false); f.put(113, 207, 'Big Hall', Array.from({ length: 44 }, (_, i) => i));
+    let r = await c.loadObject(133, 212), k = O.keymap(H(212, 37), r.name, r.data);
+    ok('a keymap is read whole, although DIR gives a smaller size', r.data.length === 28 + 2 * 768 && f.size(133, 212) < r.data.length);
+    ok('it gets the short form of the original', eq(k.body(), two.body()) && k.dependants().join() === [H(210, 38), H(211, 38)].join());
+    r = await c.loadObject(133, 213); k = O.keymap(H(213, 37), r.name, r.data); ok('a keymap with one sample too', eq(k.body(), one.body()) && k.method === 1 && k.sampleId === 210);
+    ok('an effect is the same as in memory', eq((await c.loadObject(113, 207)).data, f.get(113, 207).data));
+    ok('built-in objects are not read, missing ones are reported', (await c.loadObject(133, 1)).data === null && await c.loadObject(133, 400) === null);
+
+    // a stereo sample at an absolute address, as in the memory of the K2000
+    const words = (n, seed) => Uint16Array.from({ length: n }, (_, i) => (i * 7919 + seed) & 0xfff7), be = w => Uint8Array.from([...w].flatMap(x => [x >> 8, x & 255]));
+    const smp = new K.KSample(H(210, 38), 'Lead Wave'); smp.flags = 1;
+    const sound = [words(1003, 5), words(1003, 77)];
+    sound.forEach(w => { const h = new K.SoundHeader(); h.sampleEnd = w.length - 1; h.sampleLoopStart = 400; h.data = be(w); smp.headers.push(h); });
+    const file = K.parseKRZ(K.writeKRZ([smp], 'krz')).objects.get(smp.hash), inMemory = () => { const b = smp.body(), v = new DataView(b.buffer); [0, 1].forEach(i => { const at = 12 + 32 * i; b[at + 1] &= ~0x40; for (const o of [8, 12, 16, 20]) v.setInt32(at + o, v.getInt32(at + o) + 0x400000 + i * 5000); }); return b; };
+    f.put(134, 210, 'Lead Wave', inMemory()); sound.forEach((w, i) => f.sounds.set('210.' + i, w));
+    r = await c.loadObject(134, 210); let part = O.sample(H(210, 38), r.name, r.data);
+    ok('the headers of a sample tell what is missing', JSON.stringify(part.sounds.map(x => [x.index, x.frames, x.canDump])) === '[[0,1003,true],[1,1003,true]]', part.sounds);
+    let calls = 0; const get = async (p, fn) => { for (const x of p.sounds) p.sample.headers[x.index].data = await c.loadSound(210, x.index, x.frames, x.period, fn); };
+    f.badPackets = 2; await get(part, () => { calls++; });
+    const back = objs => K.parseKRZ(K.writeKRZ(objs, 'krz')).objects.get(H(210, 38));
+    ok('its sound comes through MIDI, also after damaged packets', eq(back([part.sample]).headers[0].data, file.headers[0].data) && eq(back([part.sample]).headers[1].data, file.headers[1].data) && calls === 2 * 26);
+    ok('and the file has the same sample as the original', eq(K.writeKRZ([part.sample], 'krz'), K.writeKRZ([file], 'krz')));
+    part = O.sample(H(210, 38), r.name, r.data); let lost = 0; await get(part, () => { if (++lost === 5 || lost === 30) f.dropNext = 1; }); ok('a lost packet is sent again', eq(part.sample.headers[1].data, file.headers[1].data));
+    ok('the sound can also come from the original file', O.takeSound(part = O.sample(H(210, 38), r.name, r.data), [file]) && eq(K.writeKRZ([part.sample], 'krz'), K.writeKRZ([file], 'krz')));
+    const other = file.clone(); other.headers[1].sampleEnd--; ok('but not from a sample that is different', !O.takeSound(part, [other]) && !O.takeSound(part, []));
+    ok('a dump can be stopped', await c.loadSound(210, 0, 1003, part.sounds[0].period, () => false) === null && f.log.at(-1) === 'SAMPLE cancel');
+    const b = inMemory(); b[13] &= ~0x20; f.put(134, 210, 'Lead Wave', b); r = await c.loadObject(134, 210); ok('a protected sample is known as one that the K2000 does not send', !O.sample(H(210, 38), r.name, r.data).sounds[0].canDump);
+    const err = async p => { try { await p; return ''; } catch (e) { return e.message; } }; ok('no answer to a request is an error', /did not send/.test(await err(c.loadSound(210, 0, 1003, 22675))));
+    ok('nothing was written', !f.log.some(l => /^(WRITE|LOAD)/.test(l)));
+  }
+
   // problems
   const bad = async (setup, text) => { const f = new Fake(); setup(f); const c = connect(f); c.follow(p.name, bytes); const r = await settled(c); return r[0] === 'stopped' && r[1].includes(text) ? null : r; };
   let r = await bad(f => { f.silent = true; }, 'does not answer'); ok('no answer is reported', !r, r);

@@ -1,13 +1,13 @@
 /* KurzFiler for macOS — the bar that connects the program editor to a K2000 through MIDI. GPL v3 or later. */
 (function () {
   'use strict';
-  const K = window.KRZ, P = window.K2P, X = window.K2X;
+  const K = window.KRZ, P = window.K2P, X = window.K2X, O = window.K2O;
   const $ = (s, el) => (el || document).querySelector(s);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const KEY = 'kf-midi';
   const LIKELY = /um-?one/i;      // chosen without a question if it is there
 
-  /** host: { program(): the program in the editor or null, objects(): Map, dialog, toast, openPrograms(list), saveFile(program), savedToSynth(), opened(), sync() } */
+  /** host: { program(): the program in the editor or null, objects(): Map, dialog, toast, openPrograms(list), openFile(), saveFile(program, related), savedToSynth(), opened(), sync() } */
   window.createLivePanel = function (el, host) {
     const cfg = { out: null, in: null, channel: 1, dev: 0, reselect: true, note: 'C4', repeat: false, accepted: false, saved: null };
     try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { }
@@ -181,7 +181,7 @@
           const to = await host.dialog(known.size ? 'Save Program' : 'Save to K2000', `<p>Where do you want to save <b>${esc(p.name)}</b>?</p>
             ${free === null ? '' : radio('new', true, `To a new program number <input class="tf" type="number" id="ks-id" min="200" max="999" value="${free}" aria-label="Program number">`, `<span id="ks-free" role="status">Program ${free} is free.</span> ` + (gone ? `Program ${origin.id}, where this program was, is not in the K2000 any more.` : origin ? `Program ${origin.id} stays as it is.` : 'Your other programs stay as they are.'))}
             ${replace ? radio('replace', free === null, `Replace program ${origin.id} “${esc(origin.name)}”`, 'The version that is in the K2000 now is lost. KurzFiler first sends a test copy to a free number from 999 down, and that copy stays there.') : ''}
-            ${known.size ? radio('file', free === null && !replace, 'To a .KRZ file on this Mac', 'The file has only the program. Its keymaps, samples and effects stay in the K2000.') : ''}
+            ${known.size ? radio('file', free === null && !replace, 'To a .KRZ file on this Mac', 'The file has the program and its keymaps, samples and effect. You can use it on its own.') : ''}
             ${r.problems.length ? `<p class="ks-error">The program can sound wrong in the K2000:</p><ul>${r.problems.map(x => '<li>' + esc(x) + '</li>').join('')}</ul>` : ''}
             <p class="hint">The K2000 keeps programs in its battery memory. Save them to a disk there as a backup.</p>`,
             [{ label: 'Cancel', cancel: true }, { label: 'Save', primary: true, collect: b => { const c = $('input[name=ks-to]:checked', b).value; return { to: c, id: c === 'new' ? +$('#ks-id', b).value : 0 }; } }],
@@ -202,7 +202,7 @@
               const c = $('input[name=ks-to]:checked', b); if (c) c.focus();
             });
           if (!to) return false;
-          if (to.to === 'file') return host.saveFile(p);
+          if (to.to === 'file') { const more = await related([p], s); return !!more && host.saveFile(p, more); }
           const id = to.to === 'replace' ? origin.id : to.id;
           if (!(Number.isInteger(id) && id >= 200 && id <= 999)) throw new Error('The program number must be 200 to 999.');
           busy = `Saving program ${id} in the K2000. Do not switch it off…`; render();
@@ -214,11 +214,114 @@
           host.savedToSynth();
           return true;
         });
-      } catch (e) { addLog(message(e)); 
+      } catch (e) {
+        addLog(message(e));
         const r = await host.dialog('Not saved in the K2000', `<p>${esc(message(e))}</p>`, [...(known.size ? [{ label: 'Save to a .KRZ File…', value: 'file', left: true }] : []), { label: 'OK', cancel: true, primary: true }]);
-        return r === 'file' ? host.saveFile(p) : false;
+        if (r !== 'file') return false;
+        const more = await gather([p]); return !!more && host.saveFile(p, more);
       }
     }
+    // ---------------------------------------------------------------- what a file needs besides the programs
+    /** a window that stays open while something runs. fn(show) can change its text; wanted() is false after Cancel. */
+    async function progress(title, fn) {
+      let open = true, d = null;
+      const closed = host.dialog(title, '<p id="ks-now" role="status"></p><progress id="ks-bar" max="1"></progress>', [{ label: 'Cancel', cancel: true }], (b, dlg) => { d = dlg; }).then(() => { open = false; });
+      const show = (text, part) => { if (!open) return; $('#ks-now').textContent = text; if (part === undefined) $('#ks-bar').removeAttribute('value'); else $('#ks-bar').value = part; };
+      try { return await fn(show, () => open); } finally { if (open) d.close(); await closed; }
+    }
+    const minutes = seconds => seconds < 45 ? 'less than a minute' : seconds < 90 ? 'about 1 minute' : 'about ' + Math.round(seconds / 60) + ' minutes';
+    const bytesText = n => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+    const list = items => `<ul class="ks-items">${items.map(x => '<li>' + esc(x) + '</li>').join('')}</ul>`;
+    const framesOf = part => part.sounds.reduce((n, x) => n + x.frames, 0);
+
+    /** the keymaps, samples and effects that these programs use in the K2000, for a file; null if the user stops */
+    async function gather(programs) {
+      try { return await withSession('Reading related objects from the K2000…', s => related(programs, s)) || null; }
+      catch (e) { return withoutRelated(e); }
+    }
+    async function withoutRelated(e) {
+      addLog(message(e));
+      const r = await host.dialog('Could not read the related objects', `<p>${esc(message(e))}</p><p>The file needs the keymaps, samples and effects from the K2000. Without them, the program can be silent or sound wrong.</p>`,
+        [{ label: 'Save Only the Program', value: 'only', left: true }, { label: 'Cancel', cancel: true, primary: true }]);
+      return r === 'only' ? [] : null;
+    }
+    async function related(programs, s) {
+      try {
+        busy = 'Reading related objects from the K2000…'; render();
+        const found = await progress('Reading from the K2000', (show, wanted) => readRelated(programs, s, show, wanted)); if (!found) return null;
+        const { objects, parts, problems } = found, left = await getSounds(parts, s); if (!left) return null;
+        if (problems.length && !await host.dialog('The file will not be complete', `<p>These objects cannot be saved with the program:</p>${list(problems)}<p>The program can be silent or sound wrong when you load the file.</p>`,
+          [{ label: 'Cancel', cancel: true }, { label: 'Save Anyway', primary: true }])) return null;
+        return [...objects, ...parts.filter(x => !left.includes(x)).map(x => x.sample)];
+      } catch (e) { return withoutRelated(e); }
+    }
+    /** { objects, parts, problems }: parts are the samples, which may still need their sound. Built-in objects are left out. */
+    async function readRelated(programs, s, show, wanted) {
+      const need = new Map(), objects = [], parts = [], problems = [], samples = new Map(), mine = host.objects();
+      for (const p of programs) for (const n of needs(p, new Map())) need.set(n[0] + '.' + n[1], n);
+      /** the object, or null if the file must do without it */
+      const read = async (type, id, kind, hash, user) => {
+        show(`Reading ${kind.toLowerCase()} ${id}…`);
+        const o = await s.loadObject(type, id), other = mine.get(hash);
+        if (!o) { problems.push(`${kind} ${id} is not in the K2000.${user}`); return null; }
+        if (!o.inRam) return null;
+        if (other) { if (other.name.trimEnd() !== o.name) problems.push(`${kind} ${id} is “${o.name}” in the K2000, but “${other.name}” in this document.`); return null; }
+        return o;
+      };
+      for (const [type, id, kind] of need.values()) {
+        if (!wanted()) return null;
+        const hash = type === X.TYPE.EFFECT ? P.effectHash(effectByte(id)) : K.makeHash(id, K.T_KEYMAP), o = await read(type, id, kind, hash, ''); if (!o) continue;
+        if (type === X.TYPE.EFFECT) { objects.push(O.effect(hash, o.name, o.data)); continue; }
+        const k = O.keymap(hash, o.name, o.data); objects.push(k);
+        for (const h of k.dependants()) if (!samples.has(h)) samples.set(h, k);
+      }
+      for (const [hash, k] of [...samples].sort((a, b) => a[0] - b[0])) {
+        if (!wanted()) return null;
+        const o = await read(X.TYPE.SAMPLE, K.hashID(hash), 'Sample', hash, ` Keymap ${k.id} (${k.name}) uses it.`);
+        if (o) parts.push(O.sample(hash, o.name, o.data));
+      }
+      return wanted() ? { objects, parts, problems } : null;
+    }
+    /** gets the sound of the samples from where the user wants; returns the ones that stay without it, or null */
+    async function getSounds(parts, s) {
+      let left = parts.filter(x => x.sounds.length), note = '';
+      while (left.length) {
+        const dumpable = left.filter(x => x.sounds.every(y => y.canDump)), seconds = dumpable.reduce((n, x) => n + x.sounds.reduce((m, y) => m + X.dumpSeconds(y.frames), 0), 0);
+        const them = left.length === 1 ? 'it' : 'them', first = note ? 'synth' : seconds < 60 && dumpable.length === left.length ? 'synth' : 'file', on = !dumpable.length && note ? 'none' : first;
+        const radio = (v, label, text) => `<label class="radio"><input type="radio" name="ks-from" value="${v}" ${v === on ? 'checked' : ''}><span><b>${label}</b><small>${text}</small></span></label>`;
+        const from = await host.dialog('Where Are the Samples?', `${note ? `<p class="ks-error">${esc(note)}</p>` : ''}<p>The program uses ${left.length === 1 ? 'a sample' : left.length + ' samples'} (${bytesText(left.reduce((n, x) => n + 2 * framesOf(x), 0))}) from the sample memory of the K2000:</p>
+          ${list(left.map(x => x.sample.id + ' ' + x.sample.name + ' · ' + bytesText(2 * framesOf(x))))}
+          ${radio('file', `Get ${them} from a .KRZ file on this Mac`, 'Select the file that you loaded into the K2000. This is quick, and the sound is exactly the same.')}
+          ${dumpable.length ? radio('synth', `Read ${them} from the K2000 through MIDI`, `This takes ${minutes(seconds)}. MIDI is slow, and the K2000 loses a very small part of the sound.${dumpable.length < left.length ? ` The K2000 cannot send ${left.length - dumpable.length} of them.` : ''}`) : ''}
+          ${radio('none', left.length === 1 ? 'Save without this sample' : 'Save without these samples', `The parts of the program that use ${them} are silent if the K2000 does not have ${them} when you load the file.`)}`,
+          [{ label: 'Cancel', cancel: true }, { label: 'Continue', primary: true, collect: b => $('input[name=ks-from]:checked', b).value }], b => $('input[name=ks-from]:checked', b).focus());
+        if (!from) return null;
+        if (from === 'none') return left;
+        if (from === 'file') {
+          const f = await host.openFile(); if (!f) continue;
+          let objects; try { objects = K.parseKRZ(f.data).objects; } catch (e) { note = 'KurzFiler could not read ' + f.name + ': ' + e.message; continue; }
+          left = left.filter(x => !O.takeSound(x, objects.values()));
+          note = left.length ? `${f.name} does not have ${left.length === 1 ? 'this sample' : 'these samples'}, or has a different version.` : '';
+        } else {
+          let done = 0; const all = dumpable.reduce((n, x) => n + framesOf(x), 0);
+          try {
+            await progress('Reading Samples from the K2000', async (show, wanted) => {
+              for (const x of dumpable) {
+                for (const y of x.sounds) {
+                  const start = done, data = await s.loadSound(x.sample.id, y.index, y.frames, y.period, n => { done = start + n; show(`Sample ${x.sample.id} ${x.sample.name}: ${minutes(X.dumpSeconds(all - done))} left. Do not switch off the K2000.`, done / all); return wanted(); });
+                  if (!data) return;
+                  x.sample.headers[y.index].data = data;
+                }
+                left = left.filter(z => z !== x);
+              }
+            });
+            note = left.length ? (left.some(x => dumpable.includes(x)) ? 'You stopped before all the samples were read.' : 'The K2000 cannot send these samples.') : '';
+          } catch (e) { if (s.stopped) throw e; addLog(message(e)); note = message(e); }
+        }
+      }
+      return [];
+    }
+
     /** true if the K2000 has this version of the program */
     function isInSynth(p) { const o = origins.get(p.hash); return !!o && o.name === p.name && !P.whyNotEditable(p) && X.same(o.data, X.programBytes(p)); }
     /** another document was opened, or its objects got other numbers */
@@ -281,6 +384,8 @@
       }
       return { found, problems };
     }
+    /** the byte that a program has for an effect number */
+    function effectByte(id) { for (let b = 1; b < 128; b++) if (P.effectID(b) === id) return b; }
     /** the program with the numbers that its keymaps and effect have in the K2000; the file is not changed */
     function moved(p, places) {
       if (!places.size) return p;
@@ -288,7 +393,7 @@
       const put = (l, fd, id, value) => { if (id !== undefined && value !== undefined) p = P.set(p, l, fd, value); };
       for (let l = 0; l < p.numLayers(); l++) for (const fd of [k1, k2]) { const to = places.get(X.TYPE.KEYMAP + '.' + P.get(p, l, fd)); put(l, fd, to, to); }
       const to = places.get(X.TYPE.EFFECT + '.' + P.effectID(P.get(p, P.PROGRAM, fx)));
-      if (to !== undefined) { let raw; for (let b = 1; b < 128; b++) if (P.effectID(b) === to) { raw = b; break; } put(P.PROGRAM, fx, to, raw); }
+      if (to !== undefined) put(P.PROGRAM, fx, to, effectByte(to));
       return p;
     }
     /** finds what the program needs, if that is not known yet, and then sends the program */
@@ -394,6 +499,6 @@
     });
     window.addEventListener('pagehide', () => { if (session) stop(); });
 
-    return { follow, toggle, settings, isOn, render, openFromSynth, saveToSynth, isInSynth, fromSynth: () => origins.size > 0, forget, busy: () => !!busy, nameOf: (type, id) => names.get(type + '.' + id), log: () => log.slice() };
+    return { follow, toggle, settings, isOn, render, openFromSynth, saveToSynth, gather, isInSynth, fromSynth: () => origins.size > 0, forget, busy: () => !!busy, nameOf: (type, id) => names.get(type + '.' + id), log: () => log.slice() };
   };
 })();

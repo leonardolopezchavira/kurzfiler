@@ -111,8 +111,18 @@ You can edit a program that is in your K2000 but not on your Mac. This function 
 8. Select one of these functions:
    - **To a new program number**: KurzFiler saves the program with a free number. The initial program does not change.
    - **Replace program**: The new version replaces the initial program.
-   - **To a .KRZ file on this Mac**: The file contains only the program. The keymaps, samples and effects stay in the K2000.
+   - **To a .KRZ file on this Mac**: The file contains the program and its keymaps, samples and effect.
 9. Click **Save**.
+
+### The samples in the file
+
+KurzFiler reads the keymaps, the effects and the data about the samples from the K2000. The file does not contain ROM objects, because each K2000 has them. If the program uses samples from the sample memory (RAM), KurzFiler shows a list of them. Select one of these functions:
+
+- **Get them from a .KRZ file on this Mac**: Select the file that you loaded into the K2000. The samples are fully the same as in that file.
+- **Read them from the K2000 through MIDI**: This is slow. One second of a mono sample at 44.1 kHz is approximately 52 seconds of MIDI data. OS 3.87 also does not send one low bit of each value. The difference is very small.
+- **Save without these samples**: The file does not contain the samples.
+
+The K2000 does not send samples that have copy protection. If the file cannot contain an object, KurzFiler tells you before it saves the file. We did the tests of this function with a simulated K2000 only.
 
 To save a program from a file in the K2000, click the arrow adjacent to **Save to File**. Then click **Save to K2000**.
 
@@ -159,6 +169,7 @@ xattr -dr com.apple.quarantine /Applications/KurzFiler.app
 |---|---|
 | `app/krz-core.js` | The file-format library. It reads and writes K2x00 files, imports and exports audio, and does all the operations on objects. It has no dependencies. It operates in Node and in a web browser. |
 | `app/k2-program.js` | The parameters of K2000 programs: names, ranges, the values on the screen, algorithms and functions. It also has the operations that change a program. It operates in Node and in a web browser. |
+| `app/k2-objects.js` | Makes keymaps, effects and samples for a file from the data that the K2000 sends. It operates in Node and in a web browser. |
 | `app/k2-sysex.js` | The MIDI System Exclusive messages of the K2000, and the session that keeps a copy of the program in the instrument. The session also lists, reads and saves programs. It operates in Node and in a web browser. |
 | `app/live-panel.js` | The bar that connects the program editor to a K2000. It also has the windows that open and save the programs of the K2000. |
 | `app/program-editor.js` | The user interface of the program editor. |
