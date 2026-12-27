@@ -187,6 +187,30 @@ KurzFiler hides the programs that do not play fully. To see them, click their gr
 
 To see only the programs in one folder, click the folder on the left. To see its subfolders, double-click the folder, or click the **›** symbol. To go back, click the **‹** button above the folder.
 
+#### Favorites, tags and notes
+
+- To add a program to your favorites, click its star. To see your favorites, click **Favorites** on the left.
+- To add a tag, select the program and click **Add Tag**. Type the tag and push Enter. The tags that you use are on the left. Click a tag to see its programs.
+- To add a note, type it below **Your note**.
+
+The search also finds words in tags and notes. KurzFiler shows your favorites and the programs of a tag also when they do not play fully.
+
+KurzFiler keeps favorites, tags and notes in one file on your Mac: `~/Library/Application Support/KurzFiler/library-marks.json`. It does not change your Kurzweil files. If you change a program and save it in the same file with the same name and number, KurzFiler finds it again.
+
+#### Hear a program from the library
+
+Select a program and click **Hear on K2000**. KurzFiler sends a copy of the program to a free program number, and does not open its file. Read [Hear changes on a K2000](#hear-changes-on-a-k2000) before you do this for the first time.
+
+If the K2000 does not have the keymaps, samples and effect of the program, KurzFiler asks before it sends them. Samples can take many minutes. These objects stay in the K2000. When its memory is full, delete the objects on the K2000 that you do not need.
+
+#### Put programs from many files into one file
+
+1. Select a program and click **Add to New File**. KurzFiler makes a new file with the program, its keymaps, its samples and its effect.
+2. Select a different program and click **Add to File**. Do this for each program.
+3. Click **Objects** to see the file. Then click **Save**.
+
+#### Repeats and new files
+
 Many files contain the same programs. KurzFiler shows such programs one time. They have the same name and the same data, and their samples have the same size. To see each copy, clear **Hide repeats**.
 
 KurzFiler keeps the results on your Mac. When you open the library again after a start, KurzFiler reads only new and changed files. To do this at a different time, click **Look for New Files**.

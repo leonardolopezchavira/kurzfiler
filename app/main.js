@@ -179,6 +179,9 @@ ipcMain.handle('library-scan', (e, folder) => {
   }).finally(() => { libraryJob = null; });
   return libraryJob;
 });
+const marksFile = () => path.join(app.getPath('userData'), 'library-marks.json');
+ipcMain.handle('library-load-marks', () => library.loadMarks(marksFile()));
+ipcMain.handle('library-save-marks', (e, marks) => { library.saveMarks(marksFile(), marks); return true; });
 ipcMain.handle('show-in-finder', (e, p) => { shell.showItemInFolder(p); });
 ipcMain.handle('write-file', (e, p, data) => { writeAtomic(p, data); return true; });
 ipcMain.handle('write-files', (e, dir, files) => {

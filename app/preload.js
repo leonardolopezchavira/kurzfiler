@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('kfNative', {
   libraryLoad: () => ipcRenderer.invoke('library-load'),
   libraryChoose: () => ipcRenderer.invoke('library-choose'),
   libraryScan: (folder) => ipcRenderer.invoke('library-scan', folder),
+  libraryLoadMarks: () => ipcRenderer.invoke('library-load-marks'),
+  librarySaveMarks: (marks) => ipcRenderer.invoke('library-save-marks', marks),
   onLibraryProgress: (cb) => ipcRenderer.on('library-progress', (e, p) => cb(p)),
   showInFinder: (p) => ipcRenderer.invoke('show-in-finder', p),
   setTitle: (t) => ipcRenderer.send('set-title', t),

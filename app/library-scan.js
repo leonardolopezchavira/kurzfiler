@@ -54,4 +54,11 @@ function save(file, library) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file + '.tmp', JSON.stringify(library)); fs.renameSync(file + '.tmp', file);
 }
-module.exports = { list, read, scan, load, save };
+/** what the user wrote about the sounds (see K2L.soundID). A damaged file is kept with a different name, because nothing else has this data. */
+function loadMarks(file) {
+  let text; try { text = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return {}; throw e; }
+  try { const m = JSON.parse(text).marks; if (m && typeof m === 'object') return m; } catch (e) { /* below */ }
+  fs.renameSync(file, file + '.damaged-' + Date.now()); return {};
+}
+const saveMarks = (file, marks) => save(file, { version: 1, marks });
+module.exports = { list, read, scan, load, save, loadMarks, saveMarks };

@@ -25,7 +25,7 @@
     title: (t) => native.setTitle(t),
     menu: (states) => native.updateMenu(states),
     recent: (p) => native.addRecent(p),
-    library: native.libraryScan ? { load: () => native.libraryLoad(), choose: () => native.libraryChoose(), scan: f => native.libraryScan(f), onProgress: cb => native.onLibraryProgress(cb), show: p => native.showInFinder(p) } : null
+    library: native.libraryScan ? { load: () => native.libraryLoad(), choose: () => native.libraryChoose(), scan: f => native.libraryScan(f), onProgress: cb => native.onLibraryProgress(cb), show: p => native.showInFinder(p), loadMarks: () => native.libraryLoadMarks(), saveMarks: m => native.librarySaveMarks(m) } : null
   } : {
     native: false,
     open(kind, multi) {
@@ -75,6 +75,7 @@
     objects, path: null, name: null, format: 'raw', saved: objects,
     undo: [], redo: [], sel: new Set(), anchor: null, filter: 'all', search: '', sort: { col: 'hash', dir: 1 },
     focusHash: null, editing: null,
+    collect: false,       // a new file that gets programs from the library
     synth: false,         // the document started with programs from the K2000
     first: new Map(),     // the objects as they were in the file or in the K2000
     open: new Set(),      // side by side: the programs whose layers are shown
@@ -122,10 +123,12 @@
     state.objects = r.objects; pruneSel(); update(); toast('Redo ' + r.label);
   }
   function pruneSel() { for (const h of [...state.sel]) if (!state.objects.has(h)) state.sel.delete(h); }
-  function resetDoc(objects, path, name, format) {
-    state.objects = objects; state.saved = objects; state.path = path; state.name = name; state.format = format || 'raw'; state.first = new Map(objects); state.synth = false;
+  /** stay: true if the library stays open */
+  function resetDoc(objects, path, name, format, stay) {
+    state.objects = objects; state.saved = objects; state.path = path; state.name = name; state.format = format || 'raw'; state.first = new Map(objects); state.synth = false; state.collect = false;
     state.undo = []; state.redo = []; state.sel.clear(); state.anchor = null; state.focusHash = null; state.open.clear(); state.layer = null;
-    stopAudio(); closeEditors(); live.forget(); update();
+    stopAudio(); if (!stay) closeEditors(); if (heard) heard.kept = null; else live.forget();
+    update();
   }
 
   // ------------------------------------------------------------------ selection helpers
@@ -529,6 +532,17 @@
   const closeEditors = () => { sampleEditor.close(); keymapEditor.close(); editor.close(); library.close(); };
 
   // ------------------------------------------------------------------ library
+  /** The program of the library that plays on the K2000: { path, objects, program, kept }. kept is what the K2000 connection knows about the open file. */
+  let heard = null;
+  /** the objects of a file of the library; null if KurzFiler cannot read it */
+  async function readFromLibrary(path) {
+    if (heard && heard.path === path) return heard.objects;
+    let f; try { f = await host.read(path); } catch (e) { alertBox('Could not open the file', `<p><b>${esc(baseName(path))}</b></p><p>The file is not there any more, or KurzFiler cannot read it. Click <b>Look for New Files</b>.</p>`); return null; }
+    try { return K.parseKRZ(f.data).objects; } catch (e) { alertBox('Could not open the file', `<p><b>${esc(baseName(path))}</b></p><p>${esc(e.message)}</p>`); return null; }
+  }
+  const isChanged = () => alertBox('The file changed', '<p>This program is not in the file any more. Click <b>Look for New Files</b>.</p>');
+  /** the K2000 connection goes back to the open file */
+  function endHearing() { if (!heard) return; const { kept } = heard; heard = null; live.use(kept); live.follow(); }
   /** It takes the place of the list of objects, and only when no editor is open. */
   const library = window.createLibrary($('#library'), {
     toolbar: $('#toolbar'), host: host.library, toast: (...a) => toast(...a), dialog: (...a) => dialog(...a), fmtBytes,
@@ -540,15 +554,42 @@
       const h = K.makeHash(id, K.T_PROGRAM); if (!state.objects.has(h)) return;
       state.filter = 'all'; state.search = ''; at('search').value = ''; select([h]); at('tablewrap').focus();
     },
-    changed() { document.body.classList.toggle('browsing', library.isOpen()); syncCommands(); if (!library.isOpen()) at('tablewrap').focus(); }
+    /** plays a program with the K2000, and does not open its file */
+    async hear(path, id) {
+      const wait = () => live.busy() && (toast('KurzFiler still uses the K2000.', true), true); if (wait()) return;
+      const objects = await readFromLibrary(path); if (!objects || !library.isOpen() || wait()) return;
+      const p = objects.get(K.makeHash(id, K.T_PROGRAM)); if (!p) return isChanged();
+      const why = P.whyNotEditable(p); if (why) return alertBox('KurzFiler cannot send this program', `<p>${esc(why)}</p>`);
+      const kept = heard ? heard.kept : live.keep();
+      if (!heard || heard.objects !== objects) live.use(null); // the numbers of the objects are those of a different file
+      heard = { path, objects, program: p, kept }; syncCommands(); live.follow();
+      if (!live.isOn()) await live.toggle();
+    },
+    /** adds a program to a new file, with the objects that it uses */
+    async add(path, id) {
+      const objects = await readFromLibrary(path); if (!objects) return;
+      const h = K.makeHash(id, K.T_PROGRAM); if (!objects.has(h)) return isChanged();
+      const isNew = !state.collect, target = isNew ? new Map() : state.objects; let plan;
+      try { plan = C.copy(objects, [h], target, settings.fillMode === K.FILL.MERGE ? K.FILL.FILL : settings.fillMode, settings.fillStart); } catch (e) { return alertBox('Could not add the program', `<p>${esc(e.message)}</p>`); }
+      if (isNew) { if (!await askSaveChanges('starting a new file')) return; resetDoc(new Map(), null, null, 'raw', true); state.collect = true; }
+      const name = objects.get(h).name;
+      if (plan.objects.size) change('Add ' + name, m => { for (const [x, o] of plan.objects) m.set(x, o); });
+      select(plan.roots); update();
+      toast(!plan.objects.size ? name + ' is already in the file' : 'Added ' + countText(plan.objects.values()) + (isNew ? ' to a new file' : ''));
+      const l = plan.missing; if (l.length) toast(`${name} uses ${l.slice(0, 3).map(m => K.typeName(m.hash).toLowerCase() + ' ' + K.hashID(m.hash)).join(', ')}${l.length > 3 ? ' and ' + (l.length - 3) + ' more objects' : ''}, which ${l.length === 1 ? 'is' : 'are'} not in ${baseName(path)}.`, true);
+    },
+    collecting: () => state.collect ? objList().filter(o => o instanceof K.KProgram).length : null,
+    seconds: bytes => { const s = window.K2X.dumpSeconds(bytes / 2); return s < 10 ? 'less than 10 seconds' : s < 90 ? `about ${Math.round(s)} seconds` : `about ${Math.round(s / 60)} minutes`; },
+    changed() { if (!library.isOpen()) endHearing(); document.body.classList.toggle('browsing', library.isOpen()); syncCommands(); if (!library.isOpen()) at('tablewrap').focus(); }
   });
 
   // the connection to a K2000: update() tells it about every change, also about undo and redo
   const live = window.createLivePanel($('#livebar'), {
-    program: () => keymapEditor.program() || (editor.isOpen() ? state.objects.get(editor.hash()) || null : null),
+    program: () => heard ? heard.program : keymapEditor.program() || (editor.isOpen() ? state.objects.get(editor.hash()) || null : null),
     keymap: () => keymapEditor.isOpen() ? state.objects.get(keymapEditor.hash()) || null : null, note: () => keymapEditor.note(),
-    changed: h => state.first.get(h) !== state.objects.get(h), original: h => state.first.get(h), waits: () => sampleEditor.isOpen(),
-    objects: () => state.objects, toast: (...a) => toast(...a), dialog: (...a) => dialog(...a),
+    // for a program of the library, the name of an object is not sufficient: many files have different objects with the same name
+    changed: h => !!heard || state.first.get(h) !== state.objects.get(h), original: h => heard ? heard.objects.get(h) : state.first.get(h), waits: () => sampleEditor.isOpen(),
+    objects: () => heard ? heard.objects : state.objects, label: () => heard ? heard.program.name.trim() : '', toast: (...a) => toast(...a), dialog: (...a) => dialog(...a),
     /** programs that were read from the K2000 become a new document */
     async openPrograms(list) {
       if (!await askSaveChanges('opening programs from the K2000')) return false;
@@ -1020,7 +1061,7 @@
         change('Duplicate Keymap', m => { m.set(c.hash, c); }); select([c.hash]); toast('Keymap ' + k.id + ' was copied to ' + c.id);
       }
     },
-    live: { enabled: () => editing() && !sampleEditor.isOpen() && !live.busy(), run: () => live.toggle() },
+    live: { enabled: () => (editing() || !!heard) && !sampleEditor.isOpen() && !live.busy(), run: () => live.toggle() },
     midiSettings: { enabled: () => !live.busy(), run: () => live.settings() },
     openFromSynth: { enabled: () => !live.busy(), run: () => live.openFromSynth() },
     saveToSynth: { enabled: () => editor.isOpen() && !sampleEditor.isOpen() && !live.busy(), run: () => live.saveToSynth() },
@@ -1073,7 +1114,7 @@
       enabled: () => true, run: () => alertBox('KurzFiler Help', `<dl class="stat" style="grid-template-columns:auto 1fr">
         <dt>Open</dt><dd style="text-align:left">Open a .krz, .k25 or .k26 file. To join files, select more than one.</dd>
         <dt>Open from K2000</dt><dd style="text-align:left">Shows the programs from 200 thru 999 in your K2000. Select one to edit it. Then click Save to K2000 to save it in the K2000 or in a file.</dd>
-        <dt>Library</dt><dd style="text-align:left">Finds programs in all the Kurzweil files of a folder. Type a part of the name. KurzFiler shows what each program needs, and hides programs that your K2000 cannot play fully. Double-click a program to open its file. Double-click a folder on the left to see its subfolders.</dd>
+        <dt>Library</dt><dd style="text-align:left">Finds programs in all the Kurzweil files of a folder. Type a part of the name. KurzFiler shows what each program needs, and hides programs that your K2000 cannot play fully. Double-click a program to open its file. Double-click a folder on the left to see its subfolders. Click the star to add a program to your favorites. <b>Hear on K2000</b> plays the program and does not open its file. <b>Add to New File</b> puts programs from many files into one file.</dd>
         <dt>Save</dt><dd style="text-align:left">The Save button is at the top right. Click the arrow adjacent to it to see the other save functions.</dd>
         <dt>Import</dt><dd style="text-align:left">Adds WAV, AIFF or IFF audio as samples, or adds the objects of other Kurzweil files. The Fill Mode sets the numbers.</dd>
         <dt>Add Second File</dt><dd style="text-align:left">Shows two files side by side. Drag programs, keymaps or samples from one file to the other. KurzFiler also copies the objects that they use. Click the arrow adjacent to a program to see its layers. Drag a layer to a program to add it there. The commands are for the file that you clicked last.</dd>
@@ -1171,7 +1212,7 @@
   }
   // while a program is edited, the list is hidden, so commands for the selected objects are off
   const EDITOR_COMMANDS = new Set(['new', 'open', 'revert', 'import', 'save', 'saveAs', 'undo', 'redo', 'fileInfo', 'fillMode', 'about', 'help', 'closeEditor', 'newProgram', 'duplicateProgram', 'live', 'midiSettings', 'openFromSynth', 'saveToSynth']);
-  const LIBRARY_COMMANDS = new Set(['new', 'open', 'about', 'help', 'closeEditor', 'openFromSynth']);
+  const LIBRARY_COMMANDS = new Set(['new', 'open', 'about', 'help', 'closeEditor', 'openFromSynth', 'live', 'midiSettings']);
   const isEnabled = cmd => (!library.isOpen() || LIBRARY_COMMANDS.has(cmd)) && (!editing() || EDITOR_COMMANDS.has(cmd)) && !!commands[cmd].enabled();
   function syncCommands() {
     const states = {};

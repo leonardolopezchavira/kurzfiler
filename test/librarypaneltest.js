@@ -15,10 +15,19 @@ const eq = (name, a, b) => ok(name, JSON.stringify(a) === JSON.stringify(b), a);
   await ctx.exposeFunction('nodeChoose', () => choice);
   await ctx.exposeFunction('nodeScan', async f => { scans++; now = await S.scan(f, now); S.save(saved, now); return now; });
   await ctx.exposeFunction('nodeRead', p => ({ path: p, name: path.basename(p), data: fs.readFileSync(p).toString('base64') }));
+  const markFile = saved + '.marks'; await ctx.exposeFunction('nodeLoadMarks', () => S.loadMarks(markFile)); await ctx.exposeFunction('nodeSaveMarks', m => S.saveMarks(markFile, m));
   await ctx.exposeFunction('nodeShow', p => { shown = p; });
+  await ctx.addInitScript({ path: path.join(__dirname, 'fake-k2000.js') });
+  await ctx.addInitScript(() => {
+    const port = (id, more) => Object.assign({ id, name: 'UM-ONE', state: 'connected', open: async () => { } }, more), input = port('i1', { onmidimessage: null }), access = new EventTarget();
+    const k = window.k2000 = new FakeK2000(b => input.onmidimessage && input.onmidimessage({ data: b }), 0);
+    k.put(133, 1, 'Grand Piano', [0, 0, 0, 0], false); k.put(133, 9, 'Strings', [0, 0, 0, 0], false); k.put(113, 1, 'Sweet Hall', [0, 0, 0, 0], false);
+    access.inputs = new Map([['i1', input]]); access.outputs = new Map([['o1', port('o1', { send: b => k.receive(b) })]]);
+    navigator.requestMIDIAccess = async () => access;
+  });
   await ctx.addInitScript(() => {
     const none = () => { };
-    window.kfNative = { libraryLoad: () => nodeLoad(), libraryChoose: () => nodeChoose(), libraryScan: f => nodeScan(f), onLibraryProgress: none, showInFinder: p => nodeShow(p),
+    window.kfNative = { libraryLoad: () => nodeLoad(), libraryChoose: () => nodeChoose(), libraryScan: f => nodeScan(f), libraryLoadMarks: () => nodeLoadMarks(), librarySaveMarks: m => nodeSaveMarks(m), onLibraryProgress: none, showInFinder: p => nodeShow(p),
       readFile: async p => { const f = await nodeRead(p); return { ...f, data: Uint8Array.from(atob(f.data), c => c.charCodeAt(0)) }; },
       setTitle: none, updateMenu: none, addRecent: none, closeReply: none, onMenu: none, onOpenFiles: none, onImportFiles: none, onCloseRequest: none };
   });
@@ -32,7 +41,8 @@ const eq = (name, a, b) => ok(name, JSON.stringify(a) === JSON.stringify(b), a);
   await start(); ok('the first time, it asks for a folder', await page.isVisible('.library .empty [data-lib=choose]') && await page.isDisabled('[data-lib=scan]')); await shot('library-0-empty');
   await page.click('.library .empty [data-lib=choose]'); await page.waitForSelector('.lib-table tr[data-row]');
   eq('the programs that play, without repeats', await rows(), ['-Air Pad-', 'Glass Pad', 'Lost Pad', 'Mono Pad', 'Slow Strings', 'Warm Pad', 'Warm Pad']);
-  eq('the numbers on the left', await side(), ['Ready to play 7', 'Built-in sounds 5', 'Has samples 2', 'Needs another ROM 1', 'Something missing 1', 'K2500 or K2600 1', 'CD 6', 'COPY 3', 'Not in a subfolder 1']);
+  eq('the numbers on the left', await side(), ['Ready to play 7', 'Favorites 0', 'Built-in sounds 5', 'Has samples 2', 'Needs another ROM 1', 'Something missing 1', 'K2500 or K2600 1', 'CD 6', 'COPY 3', 'Not in a subfolder 1']);
+  eq('each row has the height that the list expects', await page.evaluate(() => [...new Set([...document.querySelectorAll('.lib-table tr[data-row]')].map(r => r.getBoundingClientRect().height))]), [34]);
   ok('no commands for objects', await page.isHidden('#tb-save') && await page.isHidden('[data-cmd=new]') && await page.isHidden('#listpane'));
 
   // search and filters
@@ -70,6 +80,38 @@ const eq = (name, a, b) => ok(name, JSON.stringify(a) === JSON.stringify(b), a);
   await row('Slow Strings').dblclick(); await asks(); await page.click(`#dlg-buttons button:text-is("Don't Save")`); await page.waitForFunction(() => !kf.library.isOpen()); eq('a double-click opens', await open(), ['STR.K25', ['200 Slow Strings'], false]);
   await page.click('[data-cmd=library]'); await page.keyboard.press('Escape'); ok('Esc closes the library', !(await page.evaluate(() => kf.library.isOpen())));
 
+  // favorites, tags and notes
+  await page.click('[data-cmd=library]'); await row('Mono Pad').click(); await row('Slow Strings').locator('.lib-star').click(); ok('a star does not select or open the program', await page.evaluate(() => kf.library.isOpen()) && await page.textContent('.lib-info .insp-title') !== 'Slow Strings');
+  await page.click('[data-lib-need=opt]'); await row('Oboe Pad').click(); await page.click('#lib-fav'); await page.click('[data-lib-need=""]');
+  await page.click('[data-lib-only=""]'); eq('favorites, also one that does not play', [await rows(), (await side())[1]], [['Oboe Pad', 'Slow Strings'], 'Favorites 2']);
+  await row('Oboe Pad').locator('.lib-star').click(); eq('not a favorite any more', await rows(), ['Slow Strings']); await page.click('[data-lib-need=""]');
+  await row('Glass Pad').click(); await page.click('#lib-addtag'); await page.fill('#lib-tag', ' warm,  slow  intro '); await page.keyboard.press('Enter');
+  const chips = () => page.locator('.lib-chip').evaluateAll(l => l.map(x => x.firstChild.textContent)); eq('two tags', await chips(), ['warm', 'slow intro']);
+  await page.click('#lib-addtag'); await page.fill('#lib-tag', 'WARM'); await page.click('#lib-note'); eq('the same tag is not added again', await chips(), ['warm', 'slow intro']);
+  await page.click('#lib-note'); await page.keyboard.type('Good for the start, key E'); await page.keyboard.press('Enter'); await page.keyboard.press('ArrowUp'); ok('keys in the note are for the note', await page.evaluate(() => kf.library.isOpen()) && await page.textContent('.lib-info .insp-title') === 'Glass Pad');
+  await row('Mono Pad').click(); await page.click('#lib-addtag'); await page.fill('#lib-tag', 'Warm'); await page.keyboard.press('Enter'); eq('a tag is written in one way', await chips(), ['warm']);
+  await page.click('[data-lib-only=warm]'); eq('programs with a tag', await rows(), ['Glass Pad', 'Mono Pad']); await page.click('[data-lib-untag=warm]'); eq('remove a tag', await rows(), ['Glass Pad']); await page.click('[data-lib-only=warm]');
+  await page.fill('#lib-search', 'key e start'); eq('search in notes', await rows(), ['Glass Pad']); await page.fill('#lib-search', ''); await row('Glass Pad').click(); await shot('library-5-marks');
+  await start(); await row('Glass Pad').click(); eq('they are there after the next start', [await chips(), await page.inputValue('#lib-note'), (await side())[1]], [['warm', 'slow intro'], 'Good for the start, key E\n', 'Favorites 1']);
+
+  // hear a program
+  const ready = () => page.waitForSelector('#livebar[data-state=ready]'), playing = () => page.evaluate(() => { const o = k2000.get(132, 999); return o && o.name.trim(); });
+  await row('Slow Strings').click(); ok('no bar before', !(await page.isVisible('#livebar'))); await page.click('#lib-hear'); await page.click('#dlg-buttons .primary'); await ready();
+  eq('the K2000 has the program', [await playing(), /Slow Strings: program 999/.test(await page.textContent('#lv-text')), await page.evaluate(() => k2000.selected), await page.evaluate(() => kf.state.objects.size)], ['Slow Strings', true, 999, 0]);
+  await row('Glass Pad').click(); await page.click('#lib-hear'); await page.waitForFunction(() => document.querySelector('#dlg').open && /Send Objects/.test(document.querySelector('#dlg-title').textContent)); ok('asks before it sends samples', /Glass Keys/.test(await page.textContent('#dlg-body')) && await playing() === 'Slow Strings');
+  await page.click('#dlg-buttons .primary'); await page.waitForFunction(() => !document.querySelector('#dlg').open && k2000.get(132, 999).name.trim() === 'Glass Pad', null, { timeout: 30000 }); await ready(); ok('the keymap and the sample are there', await page.evaluate(() => k2000.get(133, 200).name.trim() === 'Glass Keys' && k2000.get(134, 200).name.trim() === 'Glass')); await shot('library-6-hear');
+  await page.click('#lv-hold'); ok('a note', await page.evaluate(() => k2000.notes.length) === 1); await page.click('#lv-hold');
+  await row('Warm Pad').click(); await page.click('#lib-hear'); await page.waitForFunction(() => k2000.get(132, 999).name.trim() === 'Warm Pad'); await row('Glass Pad').click(); await page.click('#lib-hear'); await page.waitForFunction(() => k2000.get(132, 999).name.trim() === 'Glass Pad'); eq('its objects are found again', await page.evaluate(() => [document.querySelector('#dlg').open, !!k2000.get(133, 201)]), [false, false]);
+  await page.keyboard.press('Escape'); ok('the bar goes away with the library', !(await page.isVisible('#livebar'))); await page.click('[data-cmd=library]');
+
+  // collect programs in a new file
+  await row('Glass Pad').click(); await page.click('#lib-add'); await page.waitForFunction(() => /1 program\./.test(document.querySelector('.lib-info').textContent)); eq('the first program', [await page.textContent('#lib-add'), await page.evaluate(() => kf.library.isOpen())], ['Add to File', true]);
+  await row('Lost Pad').click(); await page.click('#lib-add'); await page.waitForFunction(() => /2 programs\./.test(document.querySelector('.lib-info').textContent)); await page.click('#lib-add'); await page.waitForFunction(() => /already in the file/.test(document.querySelector('#toasts').textContent));
+  await shot('library-7-add'); await page.keyboard.press('Escape');
+  eq('the new file', await page.evaluate(() => [...kf.state.objects.values()].map(o => o.type + ' ' + o.name).sort()), ['36 Glass Pad', '36 Lost Pad', '37 Glass Keys', '37 Lost Keys', '38 Glass']);
+  ok('it can be saved, and the changes can be undone', await page.isEnabled('#tb-save') && await page.evaluate(() => { kf.run('undo'); return kf.state.objects.size; }) === 3);
+  await page.click('[data-cmd=library]'); await page.click('[data-lib-only=""]'); await row('Slow Strings').locator('.lib-star').click(); await page.click('[data-lib-need=""]');
+
   // later
   fs.copyFileSync(path.join(dir, 'Top.krz'), path.join(dir, 'New.krz')); fs.rmSync(path.join(dir, 'CD/STRINGS'), { recursive: true });
   scans = 0; await start(); await page.waitForFunction(() => /1 new or changed file, 1 file is not there any more/.test(document.querySelector('#toasts').textContent)); eq('the next start finds the changes', [scans, (await rows()).includes('Slow Strings')], [1, false]);
@@ -90,6 +132,6 @@ const eq = (name, a, b) => ok(name, JSON.stringify(a) === JSON.stringify(b), a);
   await page.fill('#lib-search', ''); await page.evaluate(() => { const w = document.querySelector('#lib-wrap'); w.scrollTop = w.scrollHeight; }); await page.waitForFunction(() => document.querySelector('.lib-table tbody').textContent.includes('Sound 9999')); ok('scrolls to the end', true);
   await page.setViewportSize({ width: 900, height: 520 }); ok('fits in the smallest window', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('.toolbar').scrollWidth <= innerWidth), await page.evaluate(() => document.querySelector('.toolbar').scrollWidth)); await shot('library-3-small');
 
-  fs.rmSync(saved, { force: true }); eq('no errors in the page', errors, []);
+  fs.rmSync(saved, { force: true }); fs.rmSync(markFile, { force: true }); eq('no errors in the page', errors, []);
   await browser.close(); console.log(fail ? fail + ' FAILED' : 'all ok'); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

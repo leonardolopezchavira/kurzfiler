@@ -34,6 +34,17 @@ const eq = (name, a, b) => ok(name, JSON.stringify(a) === JSON.stringify(b), a);
   for (const d of [1, -1]) eq('names without letters are last, ' + d, L.sort([...one, { ...one[0], p: { ...one[0].p, name: '-----' } }], 'name', d).pop().p.name, '-----');
   eq('sort by need, from the last', L.sort(one.slice(), 'need', -1)[0].need, 'other');
 
+  // favorites, tags and notes
+  const glass = one.find(e => e.p.name === 'Glass Pad'), marks = new Map([[L.soundID(glass.p), { name: 'Glass Pad', file: glass.file, id: glass.p.id, star: true, tags: ['warm'], note: '' }], ['x|1|0', { name: 'Gone', file: 'no.krz', id: 200, star: true, tags: [], note: '' }]]);
+  eq('the mark of a sound', [L.markOf(marks, glass), L.markOf(marks, one.find(e => e.p.name === 'Slow Strings'))], [L.soundID(glass.p), null]);
+  ok('each copy of a sound has its mark', L.entries(l.files, 0, true).filter(e => L.markOf(marks, e)).length === 2);
+  eq('search in tags', names(one.filter(L.matcher('warm', e => L.markOf(marks, e) ? 'warm' : ''))).includes('Glass Pad 2'), true);
+  ok('nothing to follow', !L.follow(marks, l.files));
+  const edited = JSON.parse(JSON.stringify(l.files)); for (const f of edited) for (const p of f.programs || []) if (p.name === 'Glass Pad') p.key++;
+  ok('a mark goes with its program after a change', L.follow(marks, edited) && marks.size === 2 && L.entries(edited, 0, false).some(e => e.p.name === 'Glass Pad' && L.markOf(marks, e)) && marks.has('x|1|0'));
+  const mf = path.join(dir, 'data', 'marks.json'); eq('no marks yet', S.loadMarks(mf), {}); S.saveMarks(mf, Object.fromEntries(marks)); eq('marks are saved', S.loadMarks(mf), Object.fromEntries(marks));
+  fs.writeFileSync(mf, '{'); eq('damaged marks are kept in a different file', [S.loadMarks(mf), fs.readdirSync(path.dirname(mf)).filter(f => /damaged/.test(f)).length], [{}, 1]);
+
   // saved results
   const file = path.join(dir, 'data', 'library.json'); S.save(file, l);
   const calls = [], again = await S.scan(dir, S.load(file), (d, a) => calls.push([d, a])); eq('a second time gives the same result', again, l); eq('progress', calls.pop(), [5, 5]);

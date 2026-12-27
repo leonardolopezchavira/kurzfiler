@@ -480,6 +480,19 @@ body.browsing .tb-list, body.browsing #st-file, body.browsing #st-dirty, body.br
 .lib-file { display: block; width: calc(100% + 16px); margin: 0 -8px 2px; padding: 4px 8px; border: 0; border-radius: 6px; background: none; text-align: left; } .lib-file:hover { background: rgba(127, 140, 130, .14); }
 .lib-file b { display: block; font-weight: 400; } .lib-file small { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; } .lib-file + .actions { margin-top: 8px; }
 .lib-badlist { margin: 0; padding: 0; list-style: none; } .lib-badlist li { padding: 5px 0; border-bottom: 1px solid var(--line-soft); overflow-wrap: anywhere; } .lib-badlist b { font-weight: 500; } .lib-badlist small { display: block; color: var(--muted); font-size: 12px; }
+/* favorites, tags and notes */
+.lib-main .objects .l-star { width: 44px; padding-left: 14px; padding-right: 0; } .lib-main .objects .l-name { padding-left: 6px; } .lib-main .objects td.name { padding-left: 6px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.lib-star { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; vertical-align: middle; } .lib-star:hover { background: rgba(127, 140, 130, .18); }
+.objects .lib-star { height: 24px; margin: -2px 0; } /* the row must stay as high as ROW in library-panel.js */
+.lib-star .lib-i { width: 16px; height: 16px; opacity: .55; } .lib-star:hover .lib-i { opacity: 1; } .lib-star.on .lib-i { opacity: 1; color: var(--accent-line); } .lib-star.on .star { fill: currentColor; }
+.objects tr.sel .lib-star.on .lib-i { color: inherit; }
+.lib-head { display: flex; align-items: flex-start; gap: 8px; } .lib-head .insp-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lib-info .btn.edit { margin-bottom: 8px; } .lib-info .btn.edit:disabled { opacity: .45; } .lib-send { margin: 0 0 10px; }
+.lib-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; } .lib-two .btn { padding-left: 4px; padding-right: 4px; white-space: nowrap; }
+.lib-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } #lib-tag { width: 120px; }
+.lib-chip { display: inline-flex; align-items: center; min-height: 26px; padding-left: 9px; border: 1px solid var(--line); border-radius: 6px; overflow-wrap: anywhere; } .lib-chip button { width: 24px; height: 24px; padding: 0; border: 0; background: none; color: var(--muted); } .lib-chip button:hover { color: var(--text); }
+#lib-note { display: block; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); width: 100%; height: auto; min-height: 66px; padding: 8px 10px; resize: vertical; line-height: 1.4; }
 @media (max-width: 1180px) { .library { grid-template-columns: 208px minmax(0, 1fr) 264px; } .lib-main .list-head { padding: 0 14px; } #lib-count { display: none; } }
 /* no space for the files of the program: a double-click opens it */
 @media (max-width: 1080px) { .library { grid-template-columns: 208px minmax(0, 1fr); } .lib-info { display: none; } #lib-count { display: inline; } }

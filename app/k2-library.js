@@ -102,10 +102,29 @@
     return out;
   }
   const plain = s => s.toLowerCase().replace(/^[^a-z0-9]+/, '');
-  /** true if each word is in the name of the program or in the name of one of its files */
-  function matcher(text) {
+  /** true if each word is in the name of the program, in the name of one of its files, or in the text of more(entry) */
+  function matcher(text, more = () => '') {
     const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-    return e => { const t = [e.p.name, ...e.copies.map(c => c.file.split('/').pop())].join('\n').toLowerCase(); return words.every(w => t.includes(w)); };
+    return e => { const t = [e.p.name, ...e.copies.map(c => c.file.split('/').pop()), more(e)].join('\n').toLowerCase(); return words.every(w => t.includes(w)); };
+  }
+  /*
+   * What the user writes about a sound: marks is a Map from soundID to { name, file, id, star, tags, note }. name, file and id
+   * say where the sound was at that time, because its soundID is a different one after a change of the program.
+   */
+  const soundID = p => p.name + '|' + p.key + '|' + p.ram;
+  /** the key of the mark of an entry, or null */
+  function markOf(marks, e) { if (marks.size) for (const c of e.copies) { const k = soundID(c.p); if (marks.has(k)) return k; } return null; }
+  /** gives the marks of changed programs their new keys. A mark whose program is not found stays. Returns true if there was a change. */
+  function follow(marks, files) {
+    const there = new Set(), at = new Map(); let changed = false;
+    if (!marks.size) return false;
+    for (const f of files) for (const p of f.programs || []) { there.add(soundID(p)); at.set(f.path + '|' + p.id, p); }
+    for (const [k, m] of [...marks]) {
+      if (there.has(k)) continue;
+      const p = at.get(m.file + '|' + m.id); if (!p || p.name !== m.name || marks.has(soundID(p))) continue;
+      marks.delete(k); marks.set(soundID(p), m); changed = true;
+    }
+    return changed;
   }
   function sort(list, col, dir) {
     const file = e => e.file.split('/').pop().toLowerCase();
@@ -116,5 +135,5 @@
     return list.sort((a, b) => { const x = keys.get(a), y = keys.get(b); return x[2] - y[2] || cmp(x[0], y[0]) * dir || cmp(x[1], y[1]) || cmp(a.file, b.file) || a.p.id - b.p.id; });
   }
 
-  return { VERSION, EXTENSIONS, ROMS, romBits, headSize, scan, needs, missingRoms, entries, matcher, sort };
+  return { VERSION, EXTENSIONS, ROMS, romBits, headSize, scan, needs, missingRoms, entries, matcher, soundID, markOf, follow, sort };
 });

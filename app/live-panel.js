@@ -8,7 +8,7 @@
   const LIKELY = /um-?one/i;      // chosen without a question if it is there
 
   /** host: { program(): the program in the editor (or the one that plays the keymap in the keymap editor) or null, keymap(): the keymap in the keymap editor or null,
-   *   note(): { lo, hi, velocity } of its selected keys or null, changed(hash): true if the user made or changed this object, original(hash): the object before that, waits(): true while nothing must be sent, objects(): Map, dialog, toast, openPrograms(list), openFile(), saveFile(program, related), savedToSynth(), opened(), sync() } */
+   *   note(): { lo, hi, velocity } of its selected keys or null, changed(hash): true if the user made or changed this object, original(hash): the object before that, waits(): true while nothing must be sent, objects(): Map, dialog, toast, openPrograms(list), openFile(), saveFile(program, related), savedToSynth(), opened(), sync(), label(): the name of a program from the library that plays, or '' } */
   window.createLivePanel = function (el, host) {
     const cfg = { out: null, in: null, channel: 1, dev: 0, reselect: true, note: 'C4', repeat: false, accepted: false, saved: null, savedKeymap: null };
     try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { }
@@ -678,11 +678,11 @@
       const n = session && session.slot;
       switch (state) {
         case 'searching': return 'Looking for a free program number and the keymaps in the K2000…';
-        case 'sending': case 'ready': return n ? `Program ${n} in the K2000, channel ${cfg.channel}` + otherBank() : 'Connecting…';
+        case 'sending': case 'ready': return n ? (host.label() ? host.label() + ': program' : 'Program') + ` ${n} in the K2000, channel ${cfg.channel}` + otherBank() : 'Connecting…';
         case 'blocked': return 'The K2000 has this program open in its own editor. Push EXIT there until you see Program mode.';
         case 'stopped': return detail;
       }
-      return detail || (host.keymap() ? 'Play the keymap on your K2000 while you edit it.' : 'Play the program on your K2000 while you edit it.');
+      return detail || (host.label() ? 'Play ' + host.label() + ' on your K2000.' : host.keymap() ? 'Play the keymap on your K2000 while you edit it.' : 'Play the program on your K2000 while you edit it.');
     }
     el.innerHTML = `<i class="lv-dot"></i><span id="lv-text" role="status"></span><button class="btn small" type="button" data-cmd="live" id="lv-main"></button><span id="lv-missing"></span><span class="tb-flex"></span>
       <button class="btn small" type="button" id="lv-hold"></button><input type="text" class="pe-val" id="lv-note" aria-label="Note" spellcheck="false" autocomplete="off">
