@@ -86,7 +86,7 @@ The graph shows the keys from C0 thru G10. Each block is a key range. If the key
 - To add a velocity range, click **Add** on the left. Then select its softest and loudest levels.
 - You can undo each change.
 
-More than one program can use the same keymap. The list on the left shows these programs. When you open such a keymap from a program, KurzFiler asks you a question. Click **Use a Copy** to change only that program. Click **Change All Programs** to change all the programs that use the keymap. If you open the keymap from the list of objects, the changes go to all these programs.
+More than one program can use the same keymap. The list on the left shows these programs. When you open such a keymap from a program, KurzFiler shows a question. Click **Use a Copy** to change only that program. Click **Change All Programs** to change all the programs that use the keymap. If you open the keymap from the list of objects, the changes go to all these programs.
 
 If the keymap is not in your file, KurzFiler can read it from the K2000. If it is a ROM keymap, KurzFiler makes a copy with a new number.
 
@@ -94,7 +94,7 @@ When you click **Hear on K2000**, KurzFiler sends a copy of the keymap with the 
 
 The editor has these limits:
 
-- It cannot divide a keymap into two keymaps, or join two keymaps.
+- It cannot divide a keymap into two keymaps, or make one keymap from two keymaps.
 - It does not change the start, the end or the loop of a sample.
 - The keymap editor of the K2000 accepts a maximum of three velocity ranges. KurzFiler accepts eight.
 
