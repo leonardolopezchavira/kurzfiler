@@ -4,15 +4,15 @@
  * Source: K2000 Series Musician's Guide, chapter 30. GPL v3 or later.
  *
  * Safety: this file can only read objects and write programs. It has no messages that delete or move
- * objects, and Session writes only to a program number that was free, or that still holds the copy it
- * wrote there before.
+ * objects. Session writes only to a program number that was free, or that still holds the copy it wrote
+ * there before. The one exception is saveProgram with an original: the user asked to replace that program.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.K2X = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const MSG = { DUMP: 0, LOAD: 1, DACK: 2, DNAK: 3, DIR: 4, INFO: 5, WRITE: 9, READ: 10 };
+  const MSG = { DUMP: 0, LOAD: 1, DACK: 2, DNAK: 3, DIR: 4, INFO: 5, WRITE: 9, READ: 10, DIRBANK: 12, ENDOFBANK: 13 };
   const TYPE = { PROGRAM: 132, KEYMAP: 133, EFFECT: 113 };
   const NAK = { EDITED: 1, CHECKSUM: 2, RANGE: 3, NOT_FOUND: 4, FULL: 5 };
 
@@ -30,6 +30,8 @@
   const object = (type, id) => [...split(type, 2), ...split(id, 2)];
   const dir = (dev, type, id) => message(dev, MSG.DIR, object(type, id));
   const readObject = (dev, type, id) => message(dev, MSG.READ, [...object(type, id), 0]);
+  /** asks for an INFO message for each object of a bank (0 to 9), in RAM and ROM, and then ENDOFBANK */
+  const dirBank = (dev, type, bank) => message(dev, MSG.DIRBANK, [...split(type, 2), bank, 0]);
   const dump = (dev, type, id, offset, size) => message(dev, MSG.DUMP, [...object(type, id), ...split(offset, 3), ...split(size, 3), 0]);
   function load(dev, type, id, offset, data) {
     const d = nibbles(data);
@@ -41,7 +43,9 @@
   }
   /** reads a message from the K2000; null if it is something else */
   function parse(m) {
-    if (m.length < 10 || m[0] !== 0xf0 || m[1] !== 0x07 || m[3] !== 0x78 || m[m.length - 1] !== 0xf7) return null;
+    if (m.length < 9 || m[0] !== 0xf0 || m[1] !== 0x07 || m[3] !== 0x78 || m[m.length - 1] !== 0xf7) return null;
+    if (m[4] === MSG.ENDOFBANK) return { dev: m[2], msg: m[4], type: join(m.slice(5, 7)), bank: m[7] };
+    if (m.length < 10) return null;
     const r = { dev: m[2], msg: m[4], type: join(m.slice(5, 7)), id: join(m.slice(7, 9)) };
     if (r.msg === MSG.DACK || r.msg === MSG.DNAK) {
       r.offset = join(m.slice(9, 12)); r.size = join(m.slice(12, 15));
@@ -76,6 +80,8 @@
    */
   const HEAD = [[8, 15], [17, 7], [25, 3], [21, 7], [27, 3], [15, 7]];
   const LAYER = [[9, 15], [16, 7], [17, 7], [24, 3], [25, 3], [20, 7], [21, 7], [26, 3], [27, 3], [32, 15], [33, 15], [34, 15], [35, 15], [64, 31], [80, 15], [81, 15], [82, 15], [83, 15]];
+  const HEAD_SIZE = 48, LAYER_SIZE = 224;
+  const ALWAYS = new Set([8, 9, 32, 33, 64, 80, 81, 82, 83]); // a file always has these
   const SHARED = new Set([17, 25, 21, 27]); // used for the program or for each layer, as Globals says; the K2000 clears the others
   const OLD_HEAD = { 16: 17, 24: 25, 20: 21, 25: 27 }; // the tags of the global segments in programs of mode 1
   /** the bytes of a program in the form of the K2000 */
@@ -94,6 +100,17 @@
     out[1] = old ? 2 : out[1];
     out.push(0, 0);
     return Uint8Array.from(out);
+  }
+  /** the segments of a program that the K2000 sent, without the unused ones, as in a file; null if it is in another form */
+  function fileSegments(data) {
+    const segs = [], layers = data[2]; let p = 0;
+    if (data.length !== HEAD_SIZE + LAYER_SIZE * layers + 2 || data[p] !== 8) return null;
+    for (let i = 0; i <= layers; i++) for (const [tag, len] of i ? LAYER : HEAD) {
+      if (data[p] !== tag) return null;
+      const d = data.slice(p + 1, p + 1 + len); p += 1 + len;
+      if (ALWAYS.has(tag) || d.some(x => x)) segs.push({ tag, data: d });
+    }
+    return data[p] || data[p + 1] ? null : segs;
   }
   /** where two programs differ, for the log */
   function differences(sent, back) {
@@ -145,7 +162,9 @@
     _ask(bytes, match, answerBytes) {
       return new Promise(resolve => {
         const ms = this.t.answer + (bytes.length + (answerBytes || 0)) / BYTES_PER_MS;
-        this._waiting = { match, done: resolve, timer: setTimeout(() => { this._waiting = null; resolve(null); }, ms) };
+        const w = this._waiting = { match, done: resolve };
+        w.restart = () => { clearTimeout(w.timer); w.timer = setTimeout(() => { this._waiting = null; resolve(null); }, ms); };
+        w.restart();
         this.o.send(bytes);
       });
     }
@@ -164,7 +183,7 @@
     }
     /** all bytes of an object: { ok, data }, or null. Large ones in parts, because a K2000 did not deliver 7 KB in one message. */
     async _fetch(type, id, size) {
-      if (size <= WHOLE) return this._read(type, id);
+      if (size <= WHOLE) { const r = await this._read(type, id); if (r || this.stopped) return r; this._log('READ ' + id + ': no answer, reading it in parts'); }
       const data = new Uint8Array(size);
       for (let at = 0; at < size; at += PART) {
         const n = Math.min(PART, size - at), match = r => r.msg === MSG.LOAD && r.type === type && r.id === id && r.offset === at;
@@ -177,6 +196,108 @@
       return { ok: true, data };
     }
     _read(type, id) { return this._ask(readObject(this.o.dev, type, id), r => r.msg === MSG.WRITE && r.type === type && r.id === id, 24000); }
+    /** all bytes of a program, with the zero word at the end that DIR does not count and DUMP does not send */
+    async _program(id, info) {
+      const r = await this._fetch(TYPE.PROGRAM, id, info.size); if (!r) return null;
+      return (r.data.length - HEAD_SIZE) % LAYER_SIZE ? r : { ok: r.ok, data: Uint8Array.from([...r.data, 0, 0]) };
+    }
+
+    // -------------------------------------------------------------- programs that are in the K2000
+    /** the objects of one bank: [{ id, name, size, inRam }] in the order of their numbers */
+    list(type, bank) { return this._exclusive(() => this._list(type, bank)); }
+    async _list(type, bank) {
+      const found = new Map();
+      const add = r => { if (r.size) found.set(r.id, { id: r.id, name: r.name.trimEnd(), size: r.size, inRam: r.inRam }); };
+      if (!this.noBanks) {
+        const end = await this._ask(dirBank(this.o.dev, type, bank), r => {
+          if (r.msg === MSG.INFO && r.type === type && Math.floor(r.id / 100) === bank) { add(r); this._waiting.restart(); }
+          return r.msg === MSG.ENDOFBANK && r.type === type && r.bank === bank;
+        });
+        if (this.stopped) throw new LiveError('stopped');
+        this._log('DIRBANK ' + bank + ': ' + found.size + ' objects' + (end ? '' : ', but no end. Asking for each number.'));
+        if (!end) this.noBanks = true;
+      }
+      if (this.noBanks) { found.clear(); for (let id = bank * 100; id < bank * 100 + 100; id++) if (id) add(await this._dir(type, id)); }
+      return [...found.values()].sort((a, b) => a.id - b.id);
+    }
+    /** reads a program: { id, name, inRam, data, segs } */
+    loadProgram(id) {
+      return this._exclusive(async () => {
+        const i = await this._dir(TYPE.PROGRAM, id);
+        if (!i.size) throw new LiveError('Program ' + id + ' is not in the K2000 any more.');
+        let r = null;
+        for (let n = 0; n < 2 && !(r && r.ok) && !this.stopped; n++) r = await this._program(id, i);
+        if (this.stopped) throw new LiveError('stopped');
+        if (!r || !r.ok) throw new LiveError('Program ' + id + ' did not arrive complete. Try again.');
+        const segs = fileSegments(r.data);
+        this._log('Read program ' + id + ' "' + i.name.trimEnd() + '", ' + r.data.length + ' bytes' + (segs ? '' : ', in a form that is not known: ' + Array.from(r.data, b => b.toString(16).padStart(2, '0')).join(' ')));
+        if (!segs) throw new LiveError('Program ' + id + ' has a form that KurzFiler does not know.');
+        return { id, name: i.name.trimEnd(), inRam: i.inRam, data: r.data, segs };
+      });
+    }
+    /**
+     * The first free program number from a number to 999, or null. The list of the bank and the number itself must both
+     * say that it is free.
+     */
+    firstFree(from) {
+      return this._exclusive(async () => {
+        for (let bank = Math.floor(from / 100); bank <= 9; bank++) {
+          const used = new Set((await this._list(TYPE.PROGRAM, bank)).map(i => i.id));
+          for (let id = Math.max(from, bank * 100); id < bank * 100 + 100; id++)
+            if (!used.has(id) && !(await this._dir(TYPE.PROGRAM, id)).size) return id;
+        }
+        return null;
+      });
+    }
+    /**
+     * Saves a program under a number that is free. With an original { id, name, data }, it replaces that program,
+     * but only if the K2000 still has it unchanged, and only after a copy of the new version arrived complete.
+     * If the replacement goes wrong, the original is written back.
+     */
+    saveProgram(id, name, data, original) {
+      return this._exclusive(async () => {
+        const w = { name: asciiName(name) || 'KurzFiler', data }, here = await this._dir(TYPE.PROGRAM, id);
+        if (!original) {
+          const there = here.size ? here : (await this._list(TYPE.PROGRAM, Math.floor(id / 100))).find(i => i.id === id);
+          this._log('Program ' + id + (there ? ' is in use: "' + there.name.trimEnd() + '"' : ' is free'));
+          if (there) throw new LiveError('Program ' + id + ' is "' + there.name.trimEnd() + '" in the K2000. Nothing was saved. Choose a number that is free.');
+        } else {
+          const now = here.size && here.inRam && here.name.trimEnd() === original.name ? await this._program(id, here) : null;
+          if (this.stopped) throw new LiveError('stopped');
+          if (!now || !now.ok || !same(now.data, original.data)) throw new LiveError('Program ' + id + ' in the K2000 is not the one that KurzFiler read. It was not replaced. Save to a new number instead.');
+          const r = await this._bring(() => w, false);
+          if (this.stopped) throw new LiveError('stopped');
+          if (r === 'blocked') throw new LiveError('The K2000 has program ' + this.slot + ' open in its own editor. Push EXIT there until you see Program mode, and then save again.');
+          const copy = await this._program(this.slot, await this._dir(TYPE.PROGRAM, this.slot));
+          if (this.stopped) throw new LiveError('stopped');
+          if (!copy || !copy.ok || !same(copy.data, w.data)) throw new LiveError('A test copy did not arrive complete in the K2000. Program ' + id + ' was not changed.');
+        }
+        const why = await this._put(id, w);
+        if (why === null) return;
+        if (!original) throw new LiveError(why + (this.stopped ? '' : ' Program ' + id + ' may be incomplete. Check it on the K2000.'));
+        const kept = ' The new version is in program ' + this.slot + '.';
+        let back = null; try { if (!this.stopped) back = await this._holds(id, original) || await this._put(id, original) === null; } catch (e) { this._log(e.message); }
+        throw new LiveError(back ? why + ' Program ' + id + ' has its original version again.' + kept : why + ' Program ' + id + ' may be incomplete. Check it on the K2000.' + kept);
+      });
+    }
+    async _holds(id, w) {
+      const i = await this._dir(TYPE.PROGRAM, id); if (!i.size || i.name.trimEnd() !== w.name.trimEnd()) return false;
+      const r = await this._program(id, i); return !!r && r.ok && same(r.data, w.data);
+    }
+    /** writes a program and compares it; null if all is well, or what went wrong */
+    async _put(id, w) {
+      let r = null;
+      for (let n = 0; n < 3; n++) {
+        r = await this._ask(write(this.o.dev, TYPE.PROGRAM, id, w.name, w.data), x => (x.msg === MSG.DACK || x.msg === MSG.DNAK) && x.type === TYPE.PROGRAM && x.id === id);
+        this._log('WRITE ' + id + ' "' + w.name + '", ' + w.data.length + ' bytes: ' + this._answer(r));
+        if (this.stopped) return 'The connection to the K2000 stopped.';
+        if (!r || r.code !== NAK.CHECKSUM) break;
+      }
+      if (r && r.msg === MSG.DNAK) return r.code === NAK.EDITED ? 'The K2000 has this program open in its own editor. Push EXIT there, and then save again.' : r.code === NAK.FULL ? 'The program memory of the K2000 is full.' : 'The K2000 refused the program (code ' + r.code + ').';
+      const good = await this._holds(id, w); this._log('Program ' + id + (good ? ' is the same as sent' : ' is NOT the same as sent'));
+      return good ? null : 'The program did not arrive complete in the K2000.';
+    }
+
     /** describes another object of the K2000: { size, name, inRam }; the size is 0 if it does not exist */
     describe(type, id) { return this._exclusive(() => this._dir(type, id)); }
 
@@ -186,7 +307,7 @@
       if (s && s.id >= LAST_SLOT && s.id <= FIRST_SLOT) {
         const i = await this._dir(TYPE.PROGRAM, s.id);
         if (i.size && i.inRam && i.name.trimEnd() === s.name) {
-          const r = await this._fetch(TYPE.PROGRAM, s.id, s.data.length);
+          const r = await this._program(s.id, i);
           if (r && r.ok && same(r.data, Uint8Array.from(s.data))) { this.info = i; this._log('Using program ' + s.id + ' again; it still holds the last copy.'); return s.id; }
         }
       }
@@ -206,28 +327,34 @@
       if (this._pumping || this.stopped) return;
       this._pumping = true;
       this._exclusive(async () => {
-        if (this.slot === null) this.slot = await this._findSlot();
-        let changed = false, tries = 0;
-        for (;;) {
-          const w = this.want, h = this.have;
-          if (h && h.name === w.name && same(h.data, w.data)) break;
-          this._status('sending');
-          const r = await this._send(w);
-          if (this.stopped) return;
-          if (r === 'blocked') { this._status('blocked'); this._later(this.t.retry, () => this._pump()); return; }
-          if (r === 'again') { if (++tries > 3) throw new LiveError('The K2000 did not accept the program. Stop, and then start again.'); continue; }
-          tries = 0; changed = true;
-          this.have = w;
-          if (this.o.reselect || !this.selected) this._select();
-          if (this.o.sent) this.o.sent();
-        }
-        if (changed && this.o.store) this.o.store({ id: this.slot, name: this.have.name, data: Array.from(this.have.data) });
-        this._status('ready');
+        const r = await this._bring(() => this.want, true);
+        if (r === 'blocked') { this._status('blocked'); this._later(this.t.retry, () => this._pump()); }
+        else if (r === 'ok') this._status('ready');
       }).catch(e => { if (!this.stopped) this._fail(e); }).finally(() => {
         this._pumping = false;
         // an edit that came in after the last comparison
         if (!this.stopped && this.want && this.have && !this._timers.size && !(this.have.name === this.want.name && same(this.have.data, this.want.data))) this._pump();
       });
+    }
+    /** makes the copy the same as what wanted() returns: 'ok', 'blocked' or 'stopped' */
+    async _bring(wanted, play) {
+      if (this.slot === null) this.slot = await this._findSlot();
+      let changed = false, tries = 0;
+      for (;;) {
+        const w = wanted(), h = this.have;
+        if (h && h.name === w.name && same(h.data, w.data)) break;
+        if (play) this._status('sending');
+        const r = await this._send(w);
+        if (this.stopped) return 'stopped';
+        if (r === 'blocked') return r;
+        if (r === 'again') { if (++tries > 3) throw new LiveError('The K2000 did not accept the program. Stop, and then start again.'); continue; }
+        tries = 0; changed = true;
+        this.have = w;
+        if (play && (this.o.reselect || !this.selected)) this._select();
+        if (play && this.o.sent) this.o.sent();
+      }
+      if (changed && this.o.store) this.o.store({ id: this.slot, name: this.have.name, data: Array.from(this.have.data) });
+      return 'ok';
     }
     async _send(w) {
       const h = this.have, dev = this.o.dev;
@@ -254,7 +381,7 @@
       this._log('DIR ' + this.slot + ': "' + this.info.name + '", ' + this.info.size + ' bytes, ' + (this.info.inRam ? 'RAM' : 'ROM'));
       if (!r) { this.have = null; return 'again'; }
       if (!this.verified) {
-        const back = await this._fetch(TYPE.PROGRAM, this.slot, w.data.length);
+        const back = this.info.size ? await this._program(this.slot, this.info) : null;
         if (this.stopped) return 'stopped';
         if (!back) { this._log('READ ' + this.slot + ': no answer'); throw new LiveError('The K2000 accepted the program, but did not send it back for the check. Start again.'); }
         const good = back.ok && same(back.data, w.data);
@@ -294,5 +421,5 @@
     }
   }
 
-  return { MSG, TYPE, NAK, FIRST_SLOT, LAST_SLOT, asciiName, dir, readObject, dump, load, write, parse, selectProgram, programBytes, changedSpan, same, Session };
+  return { MSG, TYPE, NAK, FIRST_SLOT, LAST_SLOT, LiveError, asciiName, dir, dirBank, readObject, dump, load, write, parse, selectProgram, programBytes, fileSegments, changedSpan, same, Session };
 });

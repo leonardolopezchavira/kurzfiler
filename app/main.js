@@ -61,11 +61,11 @@ function buildMenu() {
     },
     {
       label: 'File', submenu: [
-        cmd('New', 'new', 'CmdOrCtrl+N'), cmd('Open…', 'open', 'CmdOrCtrl+O'), { label: 'Open Recent', submenu: recentItems },
+        cmd('New', 'new', 'CmdOrCtrl+N'), cmd('Open…', 'open', 'CmdOrCtrl+O'), cmd('Open from K2000…', 'openFromSynth', 'Shift+CmdOrCtrl+O'), { label: 'Open Recent', submenu: recentItems },
         cmd('Revert to Saved', 'revert'), { type: 'separator' },
         cmd('Import…', 'import', 'CmdOrCtrl+I'), cmd('Remap IDs…', 'remap'), { type: 'separator' },
         { role: 'close', label: 'Close Window' },
-        cmd('Save', 'save', 'CmdOrCtrl+S'), cmd('Save As…', 'saveAs', 'Shift+CmdOrCtrl+S'), cmd('Save Selected…', 'saveSelected', 'Alt+CmdOrCtrl+S'),
+        cmd('Save', 'save', 'CmdOrCtrl+S'), cmd('Save As…', 'saveAs', 'Shift+CmdOrCtrl+S'), cmd('Save to K2000…', 'saveToSynth'), cmd('Save Selected…', 'saveSelected', 'Alt+CmdOrCtrl+S'),
         cmd('Export Samples as WAV…', 'exportWav', 'CmdOrCtrl+E'), { type: 'separator' },
         cmd('File Information', 'fileInfo', 'CmdOrCtrl+J')
       ]

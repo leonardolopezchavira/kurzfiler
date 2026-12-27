@@ -9,7 +9,7 @@
   const LETTER = { 3: 'Upper', 4: 'Lower' };
 
   /**
-   * host: { objects(): Map, change(label, fn, mergeKey), dialog, toast, rename(hash, name), closed() }
+   * host: { objects(): Map, change(label, fn, mergeKey), dialog, toast, rename(hash, name), closed(), synthName(type, id) }
    */
   window.createProgramEditor = function (el, host) {
     let hash = null, layer = 0, tab = 'layer', block = 1, signature = null;
@@ -41,8 +41,8 @@
       const o = host.objects().get(h); if (o) return o.name;
       return romName;
     }
-    const keymapLabel = id => id === 0 ? 'None' : objectName(37, K.makeHash(id, K.T_KEYMAP), P.romKeymapName(id)) || 'not in this file';
-    const effectLabel = b => b === 0 ? 'No effect' : objectName(113, P.effectHash(b), P.romEffectName(b)) || 'not in this file';
+    const keymapLabel = id => id === 0 ? 'None' : objectName(37, K.makeHash(id, K.T_KEYMAP), P.romKeymapName(id)) || host.synthName(133, id) || 'not in this file';
+    const effectLabel = b => b === 0 ? 'No effect' : objectName(113, P.effectHash(b), P.romEffectName(b)) || host.synthName(113, P.effectID(b)) || 'not in this file';
 
     /** options of a select: [[group label or null, [[value, text], ...]], ...] */
     function choices(fd) {

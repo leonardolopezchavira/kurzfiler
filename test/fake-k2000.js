@@ -30,7 +30,7 @@
       this.reply = reply; this.delay = delay || 0;
       this.objects = new Map();   // "type.id" -> { name, data, ram }
       this.log = []; this.notes = []; this.selected = 1; this.bank = 0;
-      this.editing = null; this.silent = false; this.refuse = null; this.dropNext = 0; this.damage = false; this.largest = Infinity;
+      this.editing = null; this.silent = false; this.refuse = null; this.dropNext = 0; this.damage = false; this.largest = Infinity; this.noBanks = false; this.breakWrites = 0;
     }
     put(type, id, name, data, ram) { this.objects.set(type + '.' + id, { name, data: Uint8Array.from(data), ram: ram !== false }); }
     get(type, id) { return this.objects.get(type + '.' + id); }
@@ -43,6 +43,13 @@
       if ((m[0] & 0xf0) === 0x90 || (m[0] & 0xf0) === 0x80) { this.notes.push([(m[0] & 0xf0) === 0x90 ? 'on' : 'off', m[1], m[0] & 15]); return; }
       if (m[0] !== 0xf0 || m[1] !== 7 || m[3] !== 0x78 || m[m.length - 1] !== 0xf7) throw new Error('not a K2000 message');
       if (this.silent || m[2] !== 0) return;
+      if (m[4] === 12) {
+        const type = m[5] * 128 + m[6], bank = m[7]; this.log.push('DIRBANK ' + type + ' ' + bank); if (this.noBanks) return;
+        const ids = [...this.objects.keys()].map(k => k.split('.').map(Number)).filter(([t, i]) => t === type && Math.floor(i / 100) === bank && !(m[8] && !this.get(t, i).ram)).map(x => x[1]).sort((a, b) => a - b);
+        const all = ids.map(i => { const o = this.get(type, i), n = this.full(type, i).length - 2; return [0xf0, 7, 0, 0x78, 5, m[5], m[6], i >> 7, i & 127, n >> 14, n >> 7 & 127, n & 127, o.ram ? 1 : 0, ...[...o.name].map(c => c.charCodeAt(0)), 0, 0xf7]; });
+        for (const b of [...all, [0xf0, 7, 0, 0x78, 13, m[5], m[6], bank, 0xf7]]) setTimeout(() => this.reply(Uint8Array.from(b)), this.delay);
+        return;
+      }
       const msg = m[4], type = m[5] * 128 + m[6], id = m[7] * 128 + m[8], o = this.get(type, id), n3 = p => m[p] * 16384 + m[p + 1] * 128 + m[p + 2], v3 = v => [v >> 14, v >> 7 & 127, v & 127];
       const head = [m[5], m[6], m[7], m[8]], out = (t, b) => { if (this.dropNext > 0) { this.dropNext--; return; } setTimeout(() => this.reply(Uint8Array.from([0xf0, 7, 0, 0x78, t, ...b, 0xf7])), this.delay); };
       const name = s => [...s].map(c => c.charCodeAt(0)).concat(0);
@@ -50,7 +57,7 @@
       const nak = (off, size, code) => out(3, [...head, ...off, ...size, code]);
       this.log.push({ 0: 'DUMP', 1: 'LOAD', 4: 'DIR', 9: 'WRITE', 10: 'READ' }[msg] + ' ' + type + ' ' + id);
       if (msg === 4) return out(5, o ? [...head, ...v3(this.full(type, id).length - 2), o.ram ? 1 : 0, ...name(o.name)] : [...head, 0, 0, 0, 0, 0]);
-      if (msg === 0) { const at = n3(9), f = this.full(type, id).slice(at, at + n3(12)), b = [...f].flatMap(x => [x >> 4, x & 15]); return out(1, [...head, ...v3(at), ...v3(f.length), 0, ...b, b.reduce((x, y) => x + y, 0) % 128]); }
+      if (msg === 0) { const at = n3(9), f = this.full(type, id).slice(0, -2).slice(at, at + n3(12)), b = [...f].flatMap(x => [x >> 4, x & 15]); return out(1, [...head, ...v3(at), ...v3(f.length), 0, ...b, b.reduce((x, y) => x + y, 0) % 128]); }
       if (msg === 10) { if (!o || this.full(type, id).length > this.largest) return; const f = this.full(type, id), b = [...f].flatMap(x => [x >> 4, x & 15]); return out(9, [...head, ...v3(f.length), 0, ...name(o.name), 0, ...b, b.reduce((x, y) => x + y, 0) % 128]); }
       if (msg === 1) {
         const off = m.slice(9, 12), size = m.slice(12, 15), at = n3(9), { d, ok } = bytesAt(16);
@@ -68,7 +75,7 @@
         if (this.editing === id) return nak([0, 0, 0], size, 1);
         if (!ok) return nak([0, 0, 0], size, 2);
         if (d.length !== n3(9)) throw new Error('size');
-        if (this.damage) d[4] ^= 1;
+        if (this.damage || (this.breakWrites === id && this.breaks-- > 0)) d[4] ^= 1;
         this.put(type, id, nm, type === 132 ? pack(d) : d); return out(2, [...head, 0, 0, 0, ...size]);
       }
       throw new Error('message ' + msg + ' must not be sent');
