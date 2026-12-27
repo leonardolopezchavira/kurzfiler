@@ -201,6 +201,8 @@ KurzFiler keeps favorites, tags and notes in one file on your Mac: `~/Library/Ap
 
 Select a program and click **Hear on K2000**. KurzFiler sends a copy of the program to a free program number, and does not open its file. Read [Hear changes on a K2000](#hear-changes-on-a-k2000) before you do this for the first time.
 
+Then use the arrow keys, or click other programs. The K2000 plays each program that has the text **Built-in sounds**. For a program with samples, click **Hear on K2000**. To set the note, use the field at the bottom right. To stop this function, clear **Play as you select**.
+
 If the K2000 does not have the keymaps, samples and effect of the program, KurzFiler asks before it sends them. Samples can take many minutes. These objects stay in the K2000. When its memory is full, delete the objects on the K2000 that you do not need.
 
 #### Put programs from many files into one file

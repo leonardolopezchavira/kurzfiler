@@ -533,7 +533,7 @@
 
   // ------------------------------------------------------------------ library
   /** The program of the library that plays on the K2000: { path, objects, program, kept }. kept is what the K2000 connection knows about the open file. */
-  let heard = null;
+  let heard = null, nextHeard = null;   // nextHeard: the timer for the program that the user selected
   /** the objects of a file of the library; null if KurzFiler cannot read it */
   async function readFromLibrary(path) {
     if (heard && heard.path === path) return heard.objects;
@@ -542,7 +542,7 @@
   }
   const isChanged = () => alertBox('The file changed', '<p>This program is not in the file any more. Click <b>Look for New Files</b>.</p>');
   /** the K2000 connection goes back to the open file */
-  function endHearing() { if (!heard) return; const { kept } = heard; heard = null; live.use(kept); live.follow(); }
+  function endHearing() { clearTimeout(nextHeard); if (!heard) return; const { kept } = heard; heard = null; live.use(kept); live.follow(); }
   /** It takes the place of the list of objects, and only when no editor is open. */
   const library = window.createLibrary($('#library'), {
     toolbar: $('#toolbar'), host: host.library, toast: (...a) => toast(...a), dialog: (...a) => dialog(...a), fmtBytes,
@@ -556,14 +556,29 @@
     },
     /** plays a program with the K2000, and does not open its file */
     async hear(path, id) {
+      clearTimeout(nextHeard);
       const wait = () => live.busy() && (toast('KurzFiler still uses the K2000.', true), true); if (wait()) return;
       const objects = await readFromLibrary(path); if (!objects || !library.isOpen() || wait()) return;
       const p = objects.get(K.makeHash(id, K.T_PROGRAM)); if (!p) return isChanged();
       const why = P.whyNotEditable(p); if (why) return alertBox('KurzFiler cannot send this program', `<p>${esc(why)}</p>`);
       const kept = heard ? heard.kept : live.keep();
       if (!heard || heard.objects !== objects) live.use(null); // the numbers of the objects are those of a different file
-      heard = { path, objects, program: p, kept }; syncCommands(); live.follow();
+      if (live.isOn() && heard && heard.program === p) { heard.quiet = false; live.again(); live.play(); return; }
+      heard = { path, objects, program: p, kept, quiet: false }; syncCommands(); live.follow();
       if (!live.isOn()) await live.toggle();
+    },
+    /** While the K2000 plays programs of the library, it also plays the program that the user selects. No window opens for this. */
+    selected(path, id) {
+      clearTimeout(nextHeard); if (!path || !heard || !live.browses()) return;
+      const timer = nextHeard = setTimeout(async () => {
+        const ready = () => timer === nextHeard && heard && live.browses() && !live.busy() && !$('#dlg').open;
+        if (!ready()) return;
+        let objects = heard.path === path ? heard.objects : null;
+        if (!objects) { try { objects = K.parseKRZ((await host.read(path)).data).objects; } catch (e) { return; } if (!ready()) return; }
+        const p = objects.get(K.makeHash(id, K.T_PROGRAM)); if (!p || p === heard.program || P.whyNotEditable(p)) return;
+        if (heard.objects !== objects) live.use(null);
+        heard = { path, objects, program: p, kept: heard.kept, quiet: true }; live.follow();
+      }, 250);
     },
     /** adds a program to a new file, with the objects that it uses */
     async add(path, id) {
@@ -589,7 +604,7 @@
     keymap: () => keymapEditor.isOpen() ? state.objects.get(keymapEditor.hash()) || null : null, note: () => keymapEditor.note(),
     // for a program of the library, the name of an object is not sufficient: many files have different objects with the same name
     changed: h => !!heard || state.first.get(h) !== state.objects.get(h), original: h => heard ? heard.objects.get(h) : state.first.get(h), waits: () => sampleEditor.isOpen(),
-    objects: () => heard ? heard.objects : state.objects, label: () => heard ? heard.program.name.trim() : '', toast: (...a) => toast(...a), dialog: (...a) => dialog(...a),
+    objects: () => heard ? heard.objects : state.objects, label: () => heard ? heard.program.name.trim() || 'Program' : '', quiet: () => !!heard && heard.quiet, toast: (...a) => toast(...a), dialog: (...a) => dialog(...a),
     /** programs that were read from the K2000 become a new document */
     async openPrograms(list) {
       if (!await askSaveChanges('opening programs from the K2000')) return false;

@@ -22,7 +22,7 @@
   };
 
   /**
-   * el: the section for the list. host: { toolbar, host: { load, choose, scan, onProgress, show, loadMarks, saveMarks } or null, open(path, id), hear(path, id), add(path, id), collecting(): the number of programs in the new file or null, seconds(bytes): time to send samples, changed(), toast, dialog, fmtBytes }
+   * el: the section for the list. host: { toolbar, host: { load, choose, scan, onProgress, show, loadMarks, saveMarks } or null, open(path, id), hear(path, id), selected(path, id): a program that needs only built-in sounds, or no program, add(path, id), collecting(): the number of programs in the new file or null, seconds(bytes): time to send samples, changed(), toast, dialog, fmtBytes }
    */
   window.createLibrary = function (el, host) {
     const disk = host.host;
@@ -69,7 +69,7 @@
       wrap.scrollTop = 0; render(); reveal();
     }
     /** the rows stay in the page: with new rows, a second click would not be a double-click */
-    function pick(e) { if (!same(picked, e)) tagging = false; picked = e; reveal(); for (const tr of body.querySelectorAll('tr[data-row]')) tr.classList.toggle('sel', same(rows[+tr.dataset.row], e)); renderInfo(); }
+    function pick(e) { if (!same(picked, e)) tagging = false; picked = e; reveal(); for (const tr of body.querySelectorAll('tr[data-row]')) tr.classList.toggle('sel', same(rows[+tr.dataset.row], e)); renderInfo(); if (e.need === 'rom') host.selected(abs(e.file), e.p.id); else host.selected(null); }
     function reveal() {
       const i = picked ? rows.findIndex(e => same(e, picked)) : -1; if (i < 0) return;
       const top = i * ROW, room = wrap.clientHeight - $('thead', el).offsetHeight;
@@ -266,13 +266,13 @@
       close() { if (!shown) return; flush(); tagging = false; shown = false; el.hidden = true; host.changed(); },
       key(e) {
         const mod = e.metaKey || e.ctrlKey || e.altKey;
-        if (e.target.id === 'lib-note' || e.target.closest('.livebar')) { if (e.key === 'Escape') { e.preventDefault(); e.target.blur(); } return; }
+        if (e.target.id === 'lib-note' || e.target.id === 'lv-note') { if (e.key === 'Escape') { e.preventDefault(); e.target.blur(); } return; }
         if (e.key === 'Escape') { e.preventDefault(); if (e.target === field && field.value) { field.value = text = ''; search(); } else this.close(); }
         else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !mod && rows.length) { e.preventDefault(); const i = picked ? rows.findIndex(x => same(x, picked)) : -1; pick(rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]); }
         else if (e.key === 'ArrowRight' && !mod && e.target.querySelector && e.target.querySelector('[data-lib-into]')) { e.preventDefault(); enter(e.target.dataset.libFolder); }
         else if (e.key === 'ArrowLeft' && !mod && at && (e.target.dataset.libFolder !== undefined || e.target.dataset.libUp !== undefined)) { e.preventDefault(); enter(dirOf(at)); }
         else if (e.key === 'Enter' && e.target.dataset.libNear) near(+e.target.dataset.libNear);
-        else if (e.key === 'Enter' && !e.target.closest('button, a')) { e.preventDefault(); actions.open(); }
+        else if (e.key === 'Enter' && !e.target.closest('button, a, .livebar')) { e.preventDefault(); actions.open(); }
       }
     };
   };
