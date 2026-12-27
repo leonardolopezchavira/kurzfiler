@@ -8,7 +8,7 @@
 })(typeof self !== 'undefined' ? self : this, function (K, P) {
   'use strict';
   /** change this when scan() gives a different result, so that saved results are not used again */
-  const VERSION = 1;
+  const VERSION = 2;
   const EXTENSIONS = /\.(krz|k25|k26)$/i;
   /** the sound ROMs that not all instruments have: [the bank of their objects, name] */
   const ROMS = [[7, 'Stereo Piano'], [8, 'Contemporary'], [9, 'Orchestral']];

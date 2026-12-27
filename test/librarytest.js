@@ -34,6 +34,19 @@ const eq = (name, a, b) => ok(name, JSON.stringify(a) === JSON.stringify(b), a);
   for (const d of [1, -1]) eq('names without letters are last, ' + d, L.sort([...one, { ...one[0], p: { ...one[0].p, name: '-----' } }], 'name', d).pop().p.name, '-----');
   eq('sort by need, from the last', L.sort(one.slice(), 'need', -1)[0].need, 'other');
 
+  // all objects in one block, as in the files of the farm disks. An object with an odd size is followed by one more byte.
+  {
+    const u = new Uint8Array(files['CD/PADS.KRZ']), v = new DataView(u.buffer, u.byteOffset), parts = []; let at = 32;
+    for (let n; (n = v.getInt32(at)) < 0; at -= n) { const size = v.getUint16(at + 6), b = new Uint8Array(size + (size & 1)); b.set(u.subarray(at + 4, at + 4 + size)); parts.push(b); }
+    const odd = Uint8Array.from([0x94, 0xff, 0, 13, 0, 4, 65, 0, 1, 2, 3, 4, 5, 0]); parts.splice(1, 0, odd); // a keymap number is not important here
+    odd[0] = 0x6f; // type 111, a song
+    const block = Buffer.concat(parts), pad = Buffer.alloc((4 - block.length % 4) % 4), head = Buffer.from(u.subarray(0, 36)); head.writeInt32BE(36 + block.length + pad.length + 4, 4); head.writeInt32BE(-(4 + block.length + pad.length), 32);
+    const file = Buffer.concat([head, block, pad, Buffer.alloc(4), u.subarray(v.getInt32(4))]), a = K.parseKRZ(u), b = K.parseKRZ(file);
+    eq('a file with all objects in one block', [b.objects.size, b.warnings], [a.objects.size + 1, a.warnings]); for (const h of b.objects.keys()) if (!a.objects.has(h)) b.objects.delete(h);
+    ok('its objects and samples are the same', Buffer.compare(Buffer.from(K.writeKRZ(a.objects, 'raw')), Buffer.from(K.writeKRZ(b.objects, 'raw'))) === 0);
+    eq('the library finds its programs', L.scan(new Uint8Array(file).subarray(0, L.headSize(new Uint8Array(file), file.length)), file.length), L.scan(u.subarray(0, L.headSize(u, u.length)), u.length));
+  }
+
   // favorites, tags and notes
   const glass = one.find(e => e.p.name === 'Glass Pad'), marks = new Map([[L.soundID(glass.p), { name: 'Glass Pad', file: glass.file, id: glass.p.id, star: true, tags: ['warm'], note: '' }], ['x|1|0', { name: 'Gone', file: 'no.krz', id: 200, star: true, tags: [], note: '' }]]);
   eq('the mark of a sound', [L.markOf(marks, glass), L.markOf(marks, one.find(e => e.p.name === 'Slow Strings'))], [L.soundID(glass.p), null]);

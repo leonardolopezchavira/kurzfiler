@@ -586,9 +586,21 @@
     while (block < 0) {
       const sub = new Reader(u8.subarray(0, Math.min(u8.length, pos - 4 - block)));
       sub.pos = pos;
-      const o = parseObject(sub, warnings);
-      if (objects.has(o.hash)) warnings.push('Duplicate object ' + o.typeName + ' ' + o.id + ' ignored.');
-      else objects.set(o.hash, o);
+      // Most files have one object in each block. Some files, for example those of the K2000 farm disks, have all objects in one block:
+      // the next object starts at the next even position, without a number of bytes before it.
+      for (let at = pos; ;) {
+        sub.pos = at;
+        const o = parseObject(sub, warnings);
+        if (objects.has(o.hash)) warnings.push('Duplicate object ' + o.typeName + ' ' + o.id + ' ignored.');
+        else objects.set(o.hash, o);
+        at = pos + (sub.pos - pos + 1 & ~1);
+        if (sub.buf.length - at < 10) break; // not more than the bytes that fill the block
+        const v = new DataView(sub.buf.buffer, sub.buf.byteOffset + at, 6), size = v.getUint16(2), ofs = v.getUint16(4);
+        if (!v.getUint16(0) || ofs < 2 || size < ofs + 4 || at + size > sub.buf.length) {
+          if (sub.buf.subarray(at).some(b => b)) warnings.push('There is unknown data after ' + o.typeName.toLowerCase() + ' ' + o.id + ' "' + o.name + '". KurzFiler does not read or save it.');
+          break;
+        }
+      }
       r.pos = pos - block - 4;
       block = r.i32(); pos = r.pos;
     }
