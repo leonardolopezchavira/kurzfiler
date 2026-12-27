@@ -67,6 +67,32 @@ const ok = (name, cond, info) => { console.log((cond ? '  ok   ' : '  FAIL ') + 
   await page.evaluate(() => k2000.put(133, 200, 'My Keymap', [0, 0, 0, 0])); await page.click('#dlg-buttons .primary'); await page.waitForTimeout(150);
   ok('Check Again sees that it is loaded now', !(await page.isVisible('#lv-why')));
 
+  // the file is loaded into another bank
+  await page.evaluate(() => { k2000.objects.delete('133.200'); k2000.put(133, 300, 'My Keymap', [0, 0, 0, 0]); });
+  await page.click('#lv-main'); await page.waitForTimeout(50); await page.click('#lv-main'); await page.waitForTimeout(300); await ready();
+  const at = () => page.evaluate(() => { const d = k2000.full(132, 999); return d[48 + 128 + 12] * 256 + d[48 + 128 + 13]; });
+  ok('a keymap in another bank is found by its name', await at() === 300 && (await page.textContent('#lv-text')).includes('bank 300') && !(await page.isVisible('#lv-why')), [await at(), await page.textContent('#lv-text')]);
+  ok('the number in the file stays', await page.locator('.pe-row:has(.pe-label:text-is("Keymap")) .pe-val').first().inputValue() === '200');
+  await page.locator('.pe-row:has(.pe-label:text-is("Fine")) .pe-val').first().fill('8'); await page.keyboard.press('Enter'); await page.waitForTimeout(150);
+  ok('and an edit keeps the bank', await at() === 300);
+  await page.evaluate(() => { k2000.put(133, 200, 'My Keymap', [0, 0, 0, 0]); }); await page.click('#lv-main'); await page.waitForTimeout(50); await page.click('#lv-main'); await page.waitForTimeout(300); await ready();
+  ok('its own number is preferred', await at() === 200);
+
+  // an effect of the file, loaded into another bank
+  await page.evaluate(() => {
+    const h = K2P.effectHash(48);
+    kf.state.objects.set(h, new KRZ.KDefault(h, 'My Effect', new Uint8Array(4))); k2000.put(113, 300, 'My Effect', [0, 0, 0, 0]);
+  });
+  await page.click('.pe-item[data-layer]:has-text("Program")');
+  const fxRow = page.locator('.pe-pick.num:has(option:text-is("1 Sweet Hall"))');
+  await fxRow.locator('.pe-val').fill('200'); await page.keyboard.press('Enter'); await page.waitForTimeout(300); await ready();
+  ok('an effect of the file is shown with its number and name', await fxRow.locator('.pe-val').inputValue() === '200' && await fxRow.locator('option:checked').textContent() === '200 My Effect');
+  await page.waitForTimeout(300); await ready();
+  const fxAt = () => page.evaluate(() => { const p = K2P.PROGRAM_FIELDS.effect[0]; return K2P.get(new KRZ.KProgram(KRZ.makeHash(999, 36), 'x', Uint8Array.from(k2000.full(132, 999))), K2P.PROGRAM, p); });
+  ok('an effect in another bank is found by its name', await fxAt() === 58 && !(await page.isVisible('#lv-why')), await fxAt());
+  await fxRow.locator('.pe-val').fill('1'); await page.keyboard.press('Enter'); await page.evaluate(() => { kf.state.objects.delete(K2P.effectHash(48)); });
+  await page.click('.pe-item[data-layer="0"]'); await page.click('[data-tab=sound]');
+
   // the editor of the K2000
   await page.evaluate(() => { k2000.editing = 999; }); await page.locator('.pe-row:has(.pe-label:text-is("Fine")) .pe-val').first().fill('9'); await page.keyboard.press('Enter');
   await page.waitForSelector('#livebar[data-state=blocked]'); await shot('live-4-blocked');

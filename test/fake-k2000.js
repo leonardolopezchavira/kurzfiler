@@ -30,7 +30,7 @@
       this.reply = reply; this.delay = delay || 0;
       this.objects = new Map();   // "type.id" -> { name, data, ram }
       this.log = []; this.notes = []; this.selected = 1; this.bank = 0;
-      this.editing = null; this.silent = false; this.refuse = null; this.dropNext = 0; this.damage = false;
+      this.editing = null; this.silent = false; this.refuse = null; this.dropNext = 0; this.damage = false; this.largest = Infinity;
     }
     put(type, id, name, data, ram) { this.objects.set(type + '.' + id, { name, data: Uint8Array.from(data), ram: ram !== false }); }
     get(type, id) { return this.objects.get(type + '.' + id); }
@@ -48,9 +48,10 @@
       const name = s => [...s].map(c => c.charCodeAt(0)).concat(0);
       const bytesAt = p => { const b = m.slice(p, -2), d = []; for (let i = 0; i < b.length; i += 2) { if (b[i] > 15 || b[i + 1] > 15) throw new Error('not a nibble'); d.push(b[i] * 16 + b[i + 1]); } return { d, ok: b.reduce((x, y) => x + y, 0) % 128 === m[m.length - 2] }; };
       const nak = (off, size, code) => out(3, [...head, ...off, ...size, code]);
-      this.log.push({ 1: 'LOAD', 4: 'DIR', 9: 'WRITE', 10: 'READ' }[msg] + ' ' + type + ' ' + id);
+      this.log.push({ 0: 'DUMP', 1: 'LOAD', 4: 'DIR', 9: 'WRITE', 10: 'READ' }[msg] + ' ' + type + ' ' + id);
       if (msg === 4) return out(5, o ? [...head, ...v3(this.full(type, id).length - 2), o.ram ? 1 : 0, ...name(o.name)] : [...head, 0, 0, 0, 0, 0]);
-      if (msg === 10) { if (!o) return; const f = this.full(type, id), b = [...f].flatMap(x => [x >> 4, x & 15]); return out(9, [...head, ...v3(f.length), 0, ...name(o.name), 0, ...b, b.reduce((x, y) => x + y, 0) % 128]); }
+      if (msg === 0) { const at = n3(9), f = this.full(type, id).slice(at, at + n3(12)), b = [...f].flatMap(x => [x >> 4, x & 15]); return out(1, [...head, ...v3(at), ...v3(f.length), 0, ...b, b.reduce((x, y) => x + y, 0) % 128]); }
+      if (msg === 10) { if (!o || this.full(type, id).length > this.largest) return; const f = this.full(type, id), b = [...f].flatMap(x => [x >> 4, x & 15]); return out(9, [...head, ...v3(f.length), 0, ...name(o.name), 0, ...b, b.reduce((x, y) => x + y, 0) % 128]); }
       if (msg === 1) {
         const off = m.slice(9, 12), size = m.slice(12, 15), at = n3(9), { d, ok } = bytesAt(16);
         if (!o) return nak(off, size, 4);
