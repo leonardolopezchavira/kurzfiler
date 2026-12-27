@@ -9,6 +9,7 @@ KurzFiler for macOS can do these tasks:
 - Make programs and keymaps from these samples.
 - Make and edit K2000 programs.
 - Make and edit keymaps.
+- Change the start, the loop and the end of samples, and edit samples in a different application.
 - Show two files side by side, and copy programs, layers, keymaps and samples from one file to the other.
 - Send the program to a K2000 through MIDI while you edit it. Thus, you can hear each change.
 - Open programs from the memory of a K2000, edit them, and save them in the K2000 again.
@@ -97,10 +98,60 @@ When you click **Hear on K2000**, KurzFiler sends a copy of the keymap with the 
 The editor has these limits:
 
 - It cannot divide a keymap into two keymaps, or make one keymap from two keymaps.
-- It does not change the start, the end or the loop of a sample.
 - The keymap editor of the K2000 accepts a maximum of three velocity ranges. KurzFiler accepts eight.
 
 This function is new. We did a test with a K2000 that has OS 3.87. The changes had the correct sound during the edit. We used only a simulated K2000 for the other tests.
+
+### Sample editor
+
+The sample editor changes the start, the loop and the end of a sample. Double-click a sample to open it. In the keymap editor, click **Edit Sample**.
+
+![The sample editor shows the waveform and the loop](docs/screenshot-sample-editor.png)
+
+- Drag the line **S** to move the start and the line **E** to move the end. Drag the line **L** to move the start of the loop.
+- The line **A** is the alternative start. The K2000 uses it when the **Alt Switch** of the layer is on.
+- You can also type a value and push Return. Type a number of samples, or a time such as `250ms` or `1.5s`.
+- To move a point one sample at a time, click its line. Then push the Left Arrow and Right Arrow keys. Hold Shift to move it by 10 samples.
+- When you drag a point, it goes to the nearest zero crossing. This prevents clicks. To stop this function, hold the Option key or clear **Snap to zero crossings**.
+- Click **‹** or **›** adjacent to a value to go to the previous or the next zero crossing.
+- **Loop joint** shows the end of the loop on the left and the start of the loop on the right. If the line has a step in the middle, you can hear a click.
+- Push the Space bar to hear the sample. You can move the loop while the sample plays.
+- To zoom, move two fingers apart on the trackpad, or click **+** and **−**. To move the view, drag the small waveform.
+- If a sample has more than one root key, select the root key on the left. Each root key has its own points.
+- You can undo each change.
+
+KurzFiler removes the sound before the start and after the end when it writes the file. Before you close the file in KurzFiler, you can move the points out again.
+
+### Edit samples in a different application
+
+You can edit the sound of a sample in an audio editor, for example Audacity:
+
+1. Select one or more samples.
+2. Select **Object > Edit in Audio Editor**. The first time, KurzFiler asks for the application.
+3. Change the sound in that application.
+4. Save the WAV file with the same name in the same folder. KurzFiler finds the change and puts the new sound into the sample.
+
+Some applications, for example LoopSeek, make new files. Do these steps for them:
+
+1. Select the samples, and click **Export WAV**.
+2. Open the WAV files in the other application, and export the result as WAV files.
+3. In KurzFiler, select the same samples. Then select **Object > Replace Sound**.
+4. Select the new files. If there is more than one sample, KurzFiler shows which file goes to each sample. Make sure that this is correct.
+5. Click **Replace**.
+
+The name, the number and the root key of the sample do not change. All keymaps continue to use it. These rules apply to the loop:
+
+- If the new file has a different loop, KurzFiler uses that loop.
+- If the new file has no loop, KurzFiler keeps the old loop. If you removed sound at the start, KurzFiler moves the loop with the sound.
+- If KurzFiler cannot find the old loop in the new sound, it shows a message. Then set the loop again.
+
+These functions have these limits:
+
+- KurzFiler cannot edit a sample that uses sound from the ROM of the K2000.
+- You cannot put the alternative start after the end.
+- KurzFiler does not send a sample to the K2000 while the sample editor is open. After you close it, KurzFiler can send the changed sample as a new object. The old sample stays in the K2000.
+
+These functions are new. We used only simulations for the tests: a simulated K2000 and a simulated audio editor.
 
 ### Two files side by side
 
@@ -259,6 +310,8 @@ xattr -dr com.apple.quarantine /Applications/KurzFiler.app
 | `app/program-editor.js` | The user interface of the program editor. |
 | `app/k2-keymap.js` | The key ranges, the velocity ranges and the ROM samples for the keymap editor. It operates in Node and in a web browser. |
 | `app/keymap-editor.js` | The user interface of the keymap editor. |
+| `app/k2-sample.js` | The points of a sample, the zero crossings, and the exchange of sounds with an audio editor. It operates in Node and in a web browser. |
+| `app/sample-editor.js` | The user interface of the sample editor. |
 | `app/index.html`, `app.js`, `app.css` | The user interface. It also operates in a web browser. To use it in a web browser, open `app/index.html`. In a web browser, the application downloads files. It does not show save dialogs. |
 | `app/main.js`, `app/preload.js` | The Electron shell. It controls the window, the Mac menus, the file dialogs and the file associations. |
 | `build/package.py` | This script makes `KurzFiler.app` from the official Electron macOS arm64 runtime. It also adds an ad-hoc signature to the application. |
@@ -291,16 +344,19 @@ To start the application from the source code, install Electron. Then type `elec
 
 The tests compare the results of this application with the results of the original KurzFiler. The test harness `test/Ref.java` operates the original KurzFiler classes without a user interface. The script `difftest.js` compares their output with the output of this application. Where possible, it compares the files byte by byte.
 
-Ten tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `keymaptest.js` does tests of the keymap functions. `keymapeditortest.js` operates the keymap editor in a web browser. `copytest.js` does tests of the copy function. `twofilestest.js` operates two files side by side in a web browser. `livetest.js`, `livepaneltest.js`, `synthtest.js` and `sendtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
+Thirteen tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `keymaptest.js` does tests of the keymap functions. `keymapeditortest.js` operates the keymap editor in a web browser. `copytest.js` does tests of the copy function. `twofilestest.js` operates two files side by side in a web browser. `sampletest.js` does tests of the sample functions. `sampleeditortest.js` operates the sample editor in a web browser. `outsidetest.js` does tests of the exchange with an audio editor in Electron. `livetest.js`, `livepaneltest.js`, `synthtest.js` and `sendtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
 
 ```sh
 node test/programtest.js
 node test/livetest.js
 node test/keymaptest.js
 node test/copytest.js
+node test/sampletest.js
 node test/editortest.js    # Playwright for Node is necessary
 node test/keymapeditortest.js # Playwright for Node is necessary
 node test/twofilestest.js  # Playwright for Node is necessary
+node test/sampleeditortest.js # Playwright for Node is necessary
+ELECTRON=path/to/electron node test/outsidetest.js # Playwright for Node and Electron are necessary
 node test/livepaneltest.js # Playwright for Node is necessary
 node test/synthtest.js     # Playwright for Node is necessary
 node test/sendtest.js      # Playwright for Node is necessary
@@ -324,13 +380,13 @@ The GitHub workflow `.github/workflows/release.yml` builds the DMG file on a mac
 To make a release, do these steps:
 
 1. Set the new version number in `app/package.json`.
-2. Write the release text in `docs/release-notes/v<version>.md`. For example, `docs/release-notes/v2.5.1.md`.
+2. Write the release text in `docs/release-notes/v<version>.md`. For example, `docs/release-notes/v2.6.0.md`.
 3. Commit the changes and push them to `main`.
 4. Make a tag with the same version number, and push it:
 
    ```sh
-   git tag v2.5.1
-   git push origin v2.5.1
+   git tag v2.6.0
+   git push origin v2.6.0
    ```
 
 The workflow builds the DMG file and publishes the release. It adds the SHA-256 checksum to the release text.
@@ -338,7 +394,7 @@ The workflow builds the DMG file and publishes the release. It adds the SHA-256 
 As an alternative to step 4, make the tag on the GitHub website:
 
 1. Open the **Releases** page of the repository, and click **Draft a new release**.
-2. Type the new tag, for example `v2.5.1`. Make sure that the target is `main`.
+2. Type the new tag, for example `v2.6.0`. Make sure that the target is `main`.
 3. Click **Publish release**.
 
 The workflow then adds the title, the release text and the DMG file to this release. The release does not have the DMG file until the workflow is completed.

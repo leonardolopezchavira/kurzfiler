@@ -20,7 +20,7 @@
 
   /**
    * host: { head: the part of the top bar with the number and the name, objects(): Map, change(label, fn, mergeKey), dialog, toast,
-   *   rename(hash, name), play(entry, key, level), importSample(fn), removeSample(sid, places), copyFor(program, keymap), closed() }
+   *   rename(hash, name), play(entry, key, level), importSample(fn), removeSample(sid, places), copyFor(program, keymap), editSample(hash, sound), closed() }
    */
   window.createKeymapEditor = function (el, host) {
     let hash = null, from = null;       // from: the program that the user came from
@@ -115,7 +115,7 @@
           <div class="pe-grid">${card('Keys and sample', row('Low key', box('ke-lo', 'Low key')) + row('High key', box('ke-hi', 'High key'))
             + row('Sample', `<span class="pe-pick num">${box('ke-sid', 'Sample number')}<select id="ke-sample" aria-label="Sample"></select></span>`)
             + `<div id="ke-root-row">${row('Root key', '<select id="ke-root" aria-label="Root key"></select>')}</div>`
-            + '<div class="ke-buttons"><button class="btn small" type="button" data-do="import">Import Audio File…</button><button class="btn small" type="button" data-do="remove" title="Takes this sample out of the keymap">Remove Sample…</button><button class="btn small" type="button" data-do="spread" title="Each key plays the sound whose root key is nearest">Use All Root Keys</button></div>')}
+            + '<div class="ke-buttons"><button class="btn small" type="button" data-do="import">Import Audio File…</button><button class="btn small" type="button" data-do="remove" title="Takes this sample out of the keymap">Remove Sample…</button><button class="btn small" type="button" data-do="edit" title="Changes the start, the loop and the end of this sample">Edit Sample</button><button class="btn small" type="button" data-do="spread" title="Each key plays the sound whose root key is nearest">Use All Root Keys</button></div>')}
           ${card('Tuning and volume', FIELDS.map(f => row(f.label, `<span class="pe-num"><input type="range" id="ke-r-${f.id}" min="${f.min}" max="${f.max}" aria-label="${f.label}" tabindex="-1">${box('ke-' + f.id, f.label)}</span>`)).join('')
             + '<div class="ke-buttons"><button class="btn small" type="button" data-do="pitch"></button></div>')}
           <div id="ke-velocity">${card('Velocity range', row('Softest', '<select id="ke-soft" aria-label="Softest level"></select>') + row('Loudest', '<select id="ke-loud" aria-label="Loudest level"></select>') + '<p class="hint" id="ke-many">The K2000 plays all these ranges, but its own keymap editor is made for 3 at most.</p>')}</div>
@@ -148,6 +148,7 @@
       $('#ke-root-row', el).hidden = rs.length < 2 && (known || !rs.length);
       rootPick.innerHTML = (known ? '' : `<option value="${e.ss}">${e.ss} not in this sample</option>`) + rs.map(x => `<option value="${x.ss}">${esc(rootText(x))}</option>`).join(''); rootPick.value = String(e.ss);
       $('[data-do=remove]', el).disabled = nothing(e) || e.sid === M.SILENCE;
+      $('[data-do=edit]', el).disabled = nothing(e) || !(sampleOf(e) && sampleOf(e).object);
       $('[data-do=spread]', el).hidden = new Set(rs.map(x => x.root)).size < 2; $('[data-do=spread]', el).disabled = lo === hi;
       for (const f of FIELDS) { const v = f.read(e), s = $('#ke-r-' + f.id, el); s.value = v; s.style.setProperty('--filled', ((v - f.min) / (f.max - f.min)).toFixed(4)); put('#ke-' + f.id, show(f, v)); }
       const root = rs.find(x => x.ss === e.ss), pitch = $('[data-do=pitch]', el); pitch.textContent = 'Original Pitch at ' + M.keyName(lo); pitch.disabled = !root;
@@ -217,6 +218,7 @@
         case 'del': range = Math.max(0, at - 1); return apply('Delete Velocity Range', k => M.deleteVelocity(k, at));
         case 'pitch': { const root = roots().find(x => x.ss === now.ss); return root && apply('Original Pitch', k => M.originalPitch(k, at, l, h, root.root)); }
         case 'spread': return apply('Use All Root Keys', k => M.spread(k, at, l, h, now.sid, roots()));
+        case 'edit': { const o = sampleOf(now).object; return host.editSample(o.hash, Math.max(0, o.soundIndexes().indexOf(now.ss - 1))); }
         case 'copy': return host.copyFor(from, hash);
         case 'remove': return host.removeSample(now.sid, sampleName(now), list().filter(z => z.entry.sid === now.sid).map(z => M.keyName(z.lo) + (z.lo === z.hi ? '' : ' – ' + M.keyName(z.hi))));
         case 'import': return host.importSample((sid, ss) => { const next = M.assign(keymap(), at, l, h, sid, ss); shown = next; return next; });

@@ -492,6 +492,7 @@
       this.headers = [];
       this.tail = defaultEnvelopes();  // envelopes + extra data, written back unchanged
       this.recalcEnvOffsets = true;    // new samples: compute envelope offsets like the original
+      this.mark = {};                  // stays the same in all versions of a sample, also when it gets another number
     }
     static parse(hash, name, body, warnings) {
       const s = new KSample(hash, name);
@@ -520,7 +521,7 @@
       this.copyBase(s);
       s.baseID = this.baseID; s.headersOfs = this.headersOfs; s.flags = this.flags; s.ks1 = this.ks1;
       s.copyID = this.copyID; s.ks2 = this.ks2; s.tail = this.tail; s.recalcEnvOffsets = this.recalcEnvOffsets;
-      s.headers = this.headers.map(h => h.clone());
+      s.headers = this.headers.map(h => h.clone()); s.mark = this.mark;
       return s;
     }
     setRootKey(r) {
@@ -793,7 +794,7 @@
   function clamp16(x) { return x > 32767 ? 32767 : x < -32768 ? -32768 : x; }
 
   /** WAV (PCM 8/16/24/32 bit, float 32/64, WAVE_FORMAT_EXTENSIBLE), mono or stereo */
-  function parseWAV(u8, fileName) {
+  function parseWAV(u8, fileName, make = buildSample) {
     if (ascii(u8, 0, 4) !== 'RIFF') throw new Error('Unknown file format (expected RIFF).');
     if (ascii(u8, 8, 4) !== 'WAVE') throw new Error('Unknown file format (expected WAVE).');
     let p = 12, fmt = null, data = null, smpl = null;
@@ -851,13 +852,13 @@
     }
     const warn = nch > 2 ? 'Only the first two of ' + nch + ' channels were imported.' : null;
     // the original used the file name including ".wav", lower case
-    const s = buildSample(fileName.toLowerCase(), chans, rate, info);
+    const s = make(fileName.toLowerCase(), chans, rate, info);
     s.importWarning = warn;
     return s;
   }
 
   /** AIFF and AIFF-C (uncompressed 'NONE'/'twos'/'sowt'/'fl32'), with loop & root from INST/MARK */
-  function parseAIFF(u8, fileName) {
+  function parseAIFF(u8, fileName, make = buildSample) {
     if (ascii(u8, 0, 4) !== 'FORM') throw new Error('Not an AIFF file.');
     const form = ascii(u8, 8, 4);
     if (form !== 'AIFF' && form !== 'AIFC') throw new Error('Not an AIFF file.');
@@ -899,11 +900,11 @@
       if (inst.playMode && marks[inst.begin] !== undefined && marks[inst.end] !== undefined && marks[inst.end] > marks[inst.begin])
         info.loop = { start: marks[inst.begin], end: marks[inst.end] - 1 };
     }
-    return buildSample(fileName.toLowerCase(), chans, comm.rate, info);
+    return make(fileName.toLowerCase(), chans, comm.rate, info);
   }
 
   /** IFF 8SVX (Amiga), like LoadIffMethod of the original */
-  function parseIFF(u8, fileName) {
+  function parseIFF(u8, fileName, make = buildSample) {
     if (ascii(u8, 0, 4) !== 'FORM' || ascii(u8, 8, 4) !== '8SVX') throw new Error('Unsupported IFF format (only 8SVX).');
     let p = 12, vhdr = null, body = null;
     let name = fileName.replace(/\.iff$/i, '');
@@ -923,8 +924,8 @@
     for (let i = 0; i < body.length; i++) ch[i] = (body[i] << 24 >> 16);
     const info = {};
     if (vhdr.repeat > 0) info.loop = { start: vhdr.oneShot, end: vhdr.oneShot + vhdr.repeat - 1 };
-    const s = buildSample(name, [ch], vhdr.rate, info);
-    if (!vhdr.repeat) { const h = s.headers[0]; h.sampleEnd = Math.min(h.sampleEnd, Math.max(0, vhdr.oneShot - 1)); h.sampleLoopStart = h.sampleEnd; h.data = h.data.slice(0, (h.sampleEnd + 1) * 2); }
+    const s = make(name, [ch], vhdr.rate, info);
+    if (!vhdr.repeat && s.headers) { const h = s.headers[0]; h.sampleEnd = Math.min(h.sampleEnd, Math.max(0, vhdr.oneShot - 1)); h.sampleLoopStart = h.sampleEnd; h.data = h.data.slice(0, (h.sampleEnd + 1) * 2); }
     return s;
   }
 
@@ -936,14 +937,16 @@
     if (id === 'FORM') { const f = ascii(u8, 8, 4); if (f === 'AIFF' || f === 'AIFC') return 'aiff'; if (f === '8SVX') return 'iff'; }
     return null;
   }
-  function parseAudio(u8, fileName) {
+  function parseAudio(u8, fileName, make) {
     switch (detectKind(u8)) {
-      case 'wav': return parseWAV(u8, fileName);
-      case 'aiff': return parseAIFF(u8, fileName);
-      case 'iff': return parseIFF(u8, fileName);
+      case 'wav': return parseWAV(u8, fileName, make);
+      case 'aiff': return parseAIFF(u8, fileName, make);
+      case 'iff': return parseIFF(u8, fileName, make);
     }
     throw new Error('Don\'t know how to load "' + fileName + '".');
   }
+  /** the audio of a file without a sample: { channels: [Int16Array, …], rate, info: { loop, rootKey }, importWarning } */
+  const readAudio = (u8, fileName) => parseAudio(u8, fileName, (name, channels, rate, info) => ({ channels, rate, info }));
 
   // ---------------------------------------------------------------- WAV export
   /** Returns [{name, data}] — one WAV per (mono or stereo) sound, like SaveWaveMethod */
@@ -1140,7 +1143,7 @@
     KObject, KDefault, KProgram, KKeymap, KSample, SoundHeader,
     parseKRZ, writeKRZ, importObjects, remapIDs,
     directDependants, dependantsRecursive, users,
-    parseWAV, parseAIFF, parseIFF, parseAudio, detectKind, exportWAVs,
+    parseWAV, parseAIFF, parseIFF, parseAudio, readAudio, detectKind, exportWAVs,
     makeInstrument, makeDrumset, makeVelocitySplit, compactKeymap, makeProgram
   };
 });

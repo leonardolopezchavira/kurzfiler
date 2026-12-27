@@ -3,6 +3,7 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { execFile, spawn } = require('child_process');
 
 app.setName('KurzFiler');
 let win = null;
@@ -83,6 +84,7 @@ function buildMenu() {
       label: 'Object', submenu: [
         cmd('Rename…', 'rename'), { type: 'separator' },
         { label: 'Sample', enabled: false },
+        cmd('Edit Sample', 'editSample', 'CmdOrCtrl+T'), cmd('Edit in Audio Editor', 'editOutside', 'Shift+CmdOrCtrl+E'), cmd('Choose Audio Editor…', 'chooseAudioEditor'), cmd('Replace Sound…', 'replaceSound'), { type: 'separator' },
         cmd('Set Root Key…', 'setRoot', 'CmdOrCtrl+R'), cmd('Guess Root from Name', 'guessRoot'), cmd('AltStart to SampleEnd', 'altStart'), cmd('Play Sample', 'play'),
         { type: 'separator' }, { label: 'Keymap', enabled: false },
         cmd('Edit Keymap', 'editKeymap', 'CmdOrCtrl+K'), cmd('New Keymap', 'newKeymap'), cmd('Duplicate Keymap', 'duplicateKeymap'), cmd('Compact Keymap', 'compact'), cmd('New Velocity Split Keymap…', 'velosplit'),
@@ -173,6 +175,74 @@ ipcMain.handle('write-files', (e, dir, files) => {
   shell.showItemInFolder(path.join(dir, files[0].name.replace(/[\/\\:]/g, '-')));
   return n;
 });
+
+// ------------------------------------------------------------------ samples in an audio editor
+const EDITORS = /^(audacity|loopseek|ocenaudio|twistedwave|fission|amadeus|adobe audition|rx |izotope rx|sound forge|wavelab|spectralayers|acoustica|dsp-quattro|triumph|wavepad|reaper|hindenburg|peak|sound studio)/i;
+const editorFile = () => path.join(app.getPath('userData'), 'audio-editor.json');
+const editorName = p => path.basename(p).replace(/\.app$/i, '');
+let audioEditor = null;            // the path of the application
+const edits = new Map();           // key -> { path, seen: the version that KurzFiler has, last: the version at the last look }
+let looking = null;
+const isApp = p => { try { return process.platform === 'darwin' ? /\.app$/i.test(p) && fs.statSync(p).isDirectory() : fs.statSync(p).isFile(); } catch (e) { return false; } };
+/** the audio editors in the folders for applications. Some makers put them one folder deeper. */
+function findEditors() {
+  const out = [], look = (dir, deep) => {
+    let names = []; try { names = fs.readdirSync(dir).sort(); } catch (e) { return; }
+    for (const n of names) { const p = path.join(dir, n); if (/\.app$/i.test(n)) { if (EDITORS.test(n)) out.push(p); } else if (deep && EDITORS.test(n)) look(p, false); }
+  };
+  if (process.platform === 'darwin') for (const d of ['/Applications', path.join(app.getPath('home'), 'Applications')]) look(d, true);
+  if (audioEditor && !out.includes(audioEditor)) out.unshift(audioEditor);
+  return out.map(p => ({ path: p, name: editorName(p) }));
+}
+function useEditor(p) {
+  audioEditor = p; try { fs.mkdirSync(path.dirname(editorFile()), { recursive: true }); fs.writeFileSync(editorFile(), JSON.stringify({ path: p })); } catch (e) { }
+  return { path: p, name: editorName(p) };
+}
+function loadEditor() { try { const p = JSON.parse(fs.readFileSync(editorFile(), 'utf8')).path; if (typeof p === 'string' && isApp(p)) audioEditor = p; } catch (e) { } }
+const editFolder = () => path.join(app.getPath('temp'), 'KurzFiler');
+/** removes the WAV files of earlier days. Newer ones stay, because an audio editor can still have them open. */
+function cleanEdits() {
+  let names = []; try { names = fs.readdirSync(editFolder()); } catch (e) { return; }
+  for (const n of names) if (/^edit-/.test(n)) { const p = path.join(editFolder(), n); try { if (Date.now() - fs.statSync(p).mtimeMs > 7 * 86400000) fs.rmSync(p, { recursive: true, force: true }); } catch (e) { } }
+}
+const versionOf = p => { try { const s = fs.statSync(p); return s.size ? s.mtimeMs + ':' + s.size : null; } catch (e) { return null; } }; // null: the editor replaces the file now
+/** looks if an audio editor saved a file. The file must be the same at two looks, so that it is complete. */
+function lookAtEdits() {
+  for (const [key, x] of edits) {
+    const now = versionOf(x.path), quiet = now === x.last; x.last = now;
+    if (!now || !quiet || now === x.seen) continue;
+    x.seen = now; try { const f = readEdit(x.path); send('audio-edited', { key, name: f.name, data: f.data }); } catch (e) { }
+  }
+}
+function readEdit(p) { const d = fs.readFileSync(p); return { name: path.basename(p), data: new Uint8Array(d.buffer, d.byteOffset, d.byteLength) }; }
+ipcMain.handle('audio-editor', () => ({ path: audioEditor, name: audioEditor ? editorName(audioEditor) : '', found: findEditors() }));
+ipcMain.handle('set-audio-editor', (e, p) => findEditors().some(x => x.path === p) ? useEditor(p) : null);
+ipcMain.handle('pick-audio-editor', async () => {
+  const mac = process.platform === 'darwin';
+  const r = await dialog.showOpenDialog(win, { title: 'Choose Audio Editor', buttonLabel: 'Choose', defaultPath: mac ? '/Applications' : undefined, properties: ['openFile'], filters: mac ? [{ name: 'Applications', extensions: ['app'] }] : [] });
+  return r.canceled || !isApp(r.filePaths[0]) ? null : useEditor(r.filePaths[0]);
+});
+/** writes WAV files and opens them. keep: the keys that the window still knows. Returns the text of an error, or null. */
+ipcMain.handle('edit-audio', async (e, files, keep) => {
+  if (!audioEditor || !isApp(audioEditor)) return 'The audio editor is not there any more.';
+  for (const k of [...edits.keys()]) if (!keep.includes(k)) edits.delete(k);
+  try {
+    const paths = [];
+    fs.mkdirSync(editFolder(), { recursive: true });
+    for (const f of files) {
+      const p = path.join(fs.mkdtempSync(path.join(editFolder(), 'edit-')), f.name.replace(/[\/\\:\x00-\x1f]/g, '-').replace(/^[.-]+/, '') || 'Sample.wav');
+      fs.writeFileSync(p, Buffer.from(f.data.buffer, f.data.byteOffset, f.data.byteLength)); paths.push(p);
+      const v = versionOf(p); edits.set(f.key, { path: p, seen: v, last: v });
+    }
+    await new Promise((ok, bad) => {
+      if (process.platform === 'darwin') return execFile('/usr/bin/open', ['-a', audioEditor, ...paths], err => err ? bad(err) : ok());
+      const c = spawn(audioEditor, paths, { detached: true, stdio: 'ignore' }); c.once('error', bad); c.once('spawn', () => { c.unref(); ok(); });
+    });
+  } catch (err) { for (const f of files) edits.delete(f.key); return err.message; }
+  if (!looking) looking = setInterval(lookAtEdits, 700);
+  return null;
+});
+ipcMain.handle('show-edit', (e, key) => { const x = edits.get(key); if (x) shell.showItemInFolder(x.path); });
 ipcMain.on('set-title', (e, { title, path: p, dirty }) => {
   if (!win) return;
   win.setTitle(title);
@@ -195,7 +265,7 @@ app.on('before-quit', e => {
 app.on('window-all-closed', () => app.quit());
 app.on('activate', () => { if (!win) createWindow(); });
 app.whenReady().then(() => {
-  loadRecent(); buildMenu(); createWindow();
+  loadRecent(); loadEditor(); cleanEdits(); buildMenu(); createWindow();
   const args = process.argv.slice(app.isPackaged ? 1 : 2).filter(a => /\.(krz|k25|k26)$/i.test(a) && fs.existsSync(a));
   if (args.length) openPaths(args);
 });

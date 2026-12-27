@@ -8,7 +8,7 @@
   const LIKELY = /um-?one/i;      // chosen without a question if it is there
 
   /** host: { program(): the program in the editor (or the one that plays the keymap in the keymap editor) or null, keymap(): the keymap in the keymap editor or null,
-   *   note(): { lo, hi, velocity } of its selected keys or null, changed(hash): true if the user made or changed this object, objects(): Map, dialog, toast, openPrograms(list), openFile(), saveFile(program, related), savedToSynth(), opened(), sync() } */
+   *   note(): { lo, hi, velocity } of its selected keys or null, changed(hash): true if the user made or changed this object, original(hash): the object before that, waits(): true while nothing must be sent, objects(): Map, dialog, toast, openPrograms(list), openFile(), saveFile(program, related), savedToSynth(), opened(), sync() } */
   window.createLivePanel = function (el, host) {
     const cfg = { out: null, in: null, channel: 1, dev: 0, reselect: true, note: 'C4', repeat: false, accepted: false, saved: null, savedKeymap: null };
     try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { }
@@ -19,8 +19,9 @@
     let places = new Map();         // "type.id" in the file -> the id in the K2000, if it is another one
     const sentTo = new Map();       // "type.id" in the file -> { id, name } of the object that KurzFiler made of it in the K2000
     const heard = new Map();        // "type.id" in the file and id in the K2000 -> false if the sound is not there any more
+    const sentSounds = new Map();   // hash of a sample -> [[version of the file, id in the K2000], …]
     const declined = new Set();     // the same keys, of objects that the user did not want to send
-    let edited = null, lastKeymap;  // hash of the keymap of the keymap editor, which has a copy of its own in the K2000
+    let edited = null, lastKeymap, lastSamples = '';  // hash of the keymap of the keymap editor, which has a copy of its own in the K2000
     let placed = new Map();         // sample of the file -> its number in the K2000, for the time of one connection
     let sounding = null, held = false, noteTimer = null, repeatTimer = null;
     let busy = '';                  // what is going on with the K2000 besides the live connection
@@ -218,7 +219,7 @@
           busy = `Saving program ${id} in the K2000. Do not switch it off…`; render();
           await s.saveProgram(id, p.name, data, to.to === 'replace' ? origin : null);
           if (cfg.saved && cfg.saved.id === id) { cfg.saved = null; store(); } // this number belongs to the user now
-          known.set(p.hash, { id, name: X.asciiName(p.name) || 'KurzFiler', inRam: true, data, from: p, keymaps: keymapsOf(p) });
+          known.set(p.hash, { id, name: X.asciiName(p.name) || 'KurzFiler', inRam: true, data, from: p, keymaps: withSamples(p) });
           if (s !== session) for (const m of X.selectProgram(cfg.channel - 1, id)) out.send(m);
           host.toast('Saved as program ' + id + ' in the K2000');
           host.savedToSynth();
@@ -339,8 +340,18 @@
     function isInSynth(p) {
       const o = origins.get(p.hash); if (!o || o.name !== p.name || P.whyNotEditable(p)) return false;
       // a saved program can have other numbers for its keymaps there, so it is compared with the version that was saved
-      return X.same(o.from ? X.programBytes(o.from) : o.data, X.programBytes(p)) && keymapsOf(p).every(k => o.keymaps ? o.keymaps.includes(k) : !host.changed(k.hash));
+      return X.same(o.from ? X.programBytes(o.from) : o.data, X.programBytes(p)) && withSamples(p).every(k => o.keymaps ? o.keymaps.includes(k) : !host.changed(k.hash));
     }
+    const onlyRenamed = new WeakMap();
+    /** true if the user made a sample or changed more than its name */
+    function isNewSample(o) {
+      if (!(o instanceof K.KSample) || !host.changed(o.hash)) return false;
+      if (!onlyRenamed.has(o)) { const x = host.original(o.hash); onlyRenamed.set(o, x instanceof K.KSample && O.sameHeaders(x, o) && O.sameSound(x, o)); }
+      return !onlyRenamed.get(o);
+    }
+    const newSamples = k => k.dependants().map(h => host.objects().get(h)).filter(isNewSample);
+    /** the keymaps of a program, and the samples of these keymaps that the user made or changed */
+    const withSamples = p => { const l = keymapsOf(p); return [...l, ...l.flatMap(newSamples)]; };
     const keymapsOf = p => p.dependants().map(h => host.objects().get(h)).filter(k => k instanceof K.KKeymap);
     /** reads a keymap for this document: { keymap, inRam }, or null */
     async function readKeymap(id) {
@@ -352,11 +363,11 @@
       } catch (e) { addLog(message(e)); await host.dialog('Could not read from the K2000', `<p>${esc(message(e))}</p>`, [{ label: 'OK', primary: true }]); return null; }
     }
     /** another document was opened, or its objects got other numbers */
-    function forget() { origins = new Map(); names = new Map(); sentTo.clear(); declined.clear(); heard.clear(); edited = null; placed = new Map(); }
+    function forget() { origins = new Map(); names = new Map(); sentTo.clear(); sentSounds.clear(); declined.clear(); heard.clear(); edited = null; placed = new Map(); }
 
     /** what belongs to this document, for the time when another document is the active one */
-    const keep = () => ({ origins, names, sentTo: [...sentTo] });
-    function use(kept) { forget(); if (kept) { origins = kept.origins; names = kept.names; for (const [k, v] of kept.sentTo) sentTo.set(k, v); } }
+    const keep = () => ({ origins, names, sentTo: [...sentTo], sentSounds: [...sentSounds] });
+    function use(kept) { forget(); if (kept) { origins = kept.origins; names = kept.names; for (const [k, v] of kept.sentTo) sentTo.set(k, v); for (const [k, v] of kept.sentSounds) sentSounds.set(k, v); } }
 
     function stop() {
       if (!session) return;
@@ -370,12 +381,14 @@
 
     /** called after each change of the document: sends the program of the editor if it is a new one */
     function follow() {
+      if (host.waits()) { el.hidden = true; return; } // the sample editor is open: a sample is too slow to follow each change
       const p = host.program(), open = host.keymap(); if (open) edited = open.hash;
       const k = edited === null ? null : host.objects().get(edited) || null;
       el.hidden = !p;
       if (!p) { if (held) { noteOff(); held = false; } last = null; render(); return; }
-      if (p === last && k === lastKeymap) { if (!busy) render(); return; }
-      last = p; lastKeymap = k;
+      const samples = session ? samplesKey(p) : '';
+      if (p === last && k === lastKeymap && samples === lastSamples) { if (!busy) render(); return; }
+      last = p; lastKeymap = k; lastSamples = samples;
       if (session) send(p);
       render();
     }
@@ -405,7 +418,7 @@
         const o = name === null ? null : host.objects().get(hashOf(type, id)), here = await s.describe(type, id); let silent = false, older = false;
         const is = async i => {
           if (!i.size || i.name.trimEnd() !== name) return false;
-          if (i.inRam && o instanceof K.KKeymap && host.changed(o.hash) && !await sameVersion(o, i.id, s)) { older = true; return false; }
+          if (i.inRam && o instanceof K.KKeymap && (host.changed(o.hash) || newSamples(o).length) && !await sameVersion(o, i.id, s)) { older = true; return false; }
           if (!i.inRam || !(o instanceof K.KKeymap) || await keymapSounds(o, i.id, s)) return true;
           silent = true; return false;
         };
@@ -427,21 +440,31 @@
       }
       return { found, problems, lacks };
     }
-    /** true if the K2000 has this version of a keymap, with samples of the same names */
+    /** true if the K2000 has this version of a keymap, with samples of the same names. Samples that the user changed must be the same too. */
     async function sameVersion(k, id, s) {
       const there = await s.loadObject(X.TYPE.KEYMAP, id), pairs = there && there.data && O.sameWithSamples(k, there.data); if (!pairs) return false;
       for (const [from, to] of pairs) {
         const o = host.objects().get(K.makeHash(from & 1023, K.T_SAMPLE));
-        if (!o) { if (from !== to) return false; } else if ((await s.describe(X.TYPE.SAMPLE, to)).name.trimEnd() !== nameIn(o)) return false;
+        if (!o) { if (from !== to) return false; } else { const i = await s.describe(X.TYPE.SAMPLE, to); if (i.name.trimEnd() !== nameIn(o) || (isNewSample(o) && i.inRam && !await isSample(o, i, s))) return false; }
       }
       return true;
+    }
+    /**
+     * true if an object in the K2000 is this version of a sample. The same name is not enough: the headers must be the
+     * same too. If only the sound is different from an older version, nothing but the number of a sent sample can tell.
+     */
+    async function isSample(o, i, s) {
+      if (!i.size || i.name.trimEnd() !== nameIn(o) || !i.inRam || !O.sameSample(o, (await s.loadObject(X.TYPE.SAMPLE, i.id)).data)) return false;
+      const sent = sentSounds.get(o.hash) || [], older = x => x instanceof K.KSample && x !== o && O.sameHeaders(x, o) && !O.sameSound(x, o);
+      if ((older(host.original(o.hash)) || sent.some(([x]) => older(x))) && !sent.some(([x, id]) => x === o && id === i.id)) return false;
+      return sounds(o, i.id, s);
     }
     /**
      * The K2000 keeps the headers of its samples when it is switched off, but not their sound. This reads the start of a
      * sample and compares it with the file; false only if it is clearly something else.
      */
     async function sounds(o, id, s) {
-      const key = X.TYPE.SAMPLE + '.' + o.id + '.' + id; if (heard.has(key)) return heard.get(key);
+      const key = X.TYPE.SAMPLE + '.' + o.id + '.' + id + '.' + number(o); if (heard.has(key)) return heard.get(key);
       const index = o.headers.findIndex(h => h.needsLoad && h.data), h = o.headers[index], PARTS = 25, QUIET = 256; let good = true;
       if (h) {
         const at = (d, i) => (d[2 * i] << 8 | d[2 * i + 1]) << 16 >> 16;
@@ -493,8 +516,7 @@
         const here = await s.describe(type, id);
         show(`Looking for sample ${id}…`);
         if (!o) { if (!here.size) problems.push(`Sample ${id} is not in this file and not in the K2000. Keymap ${k.id} (${k.name}) uses it.`); continue; }
-        /** the same name is not enough here: the headers must be the same too */
-        const is = async i => i.size > 0 && i.name.trimEnd() === nameIn(o) && i.inRam && O.sameSample(o, (await s.loadObject(type, i.id)).data) && sounds(o, i.id, s);
+        const is = i => isSample(o, i, s);
         const made = sentTo.get(type + '.' + id); let at = null;
         if (await is(here)) at = id;
         else if (made && await is(await s.describe(type, made.id))) at = made.id;
@@ -535,7 +557,7 @@
             if (!wanted()) return false;
             show(line(o)); const id = await number(o), start = done, first = o.headers.find(h => h.needsLoad);
             if (!await s.sendSample(id, nameIn(o), O.soundOf(o), first ? first.samplePeriod : 0, at => O.sampleBody(o, at), n => { done = start + n; show(`Sample ${id} ${o.name}: ${minutes(X.dumpSeconds(all - done))} left. Do not switch off the K2000.`, done / all); return wanted(); })) { stopped.push(id); return false; }
-            sent(o, id); there.set(o.id, id); placed.set(o, id);
+            sent(o, id); there.set(o.id, id); placed.set(o, id); sentSounds.set(o.hash, [...(sentSounds.get(o.hash) || []), [o, id]]);
           }
           // a keymap comes after its samples, so that the K2000 never has one without them
           for (const o of keymaps) { if (!wanted()) return false; show(line(o)); const id = await number(o), k = O.moveKeymap(o, there); await s.sendObject(X.TYPE.KEYMAP, id, nameIn(o), k.body(), back => O.sameKeymap(k, back)); sent(o, id); }
@@ -568,12 +590,14 @@
     const numbers = new WeakMap(); let lastNumber = 0;
     /** a number for each version of an object */
     const number = o => { if (!numbers.has(o)) numbers.set(o, ++lastNumber); return numbers.get(o); };
+    /** changes when the user changes a sample that the program plays */
+    const samplesKey = p => withSamples(p).filter(o => o instanceof K.KSample).map(number).join();
     /** finds what the program needs, if that is not known yet, and then sends the program */
     async function send(p) {
       const s = session, open = lastKeymap && uses(p, lastKeymap) && !M.whyNotEditable(lastKeymap) ? lastKeymap : null;
       const list = needs(p).filter(n => !(open && n[0] === X.TYPE.KEYMAP && n[1] === open.id));
       // the search is done again if the program needs other objects, or if the user changed one of them
-      const key = JSON.stringify([list, keymapsOf(p).filter(k => k !== open && host.changed(k.hash)).map(number), open && [open.hash, ...open.dependants()]]);
+      const key = JSON.stringify([list, keymapsOf(p).filter(k => k !== open && host.changed(k.hash)).map(number), samplesKey(p), open && [open.hash, ...open.dependants()]]);
       if (key !== checked) {
         checked = key; finding = true;
         /** what the program needs, and the samples and the number of the keymap that is edited */
