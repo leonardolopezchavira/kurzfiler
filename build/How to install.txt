@@ -27,8 +27,8 @@ OPERATION
 - To open a file, select a .krz, .k25 or .k26 file. To join files, select
   more than one file.
 - To import audio, select WAV, AIFF or IFF files. KurzFiler changes them
-  into K2000 samples. You can also import other Kurzweil files. The Fill
-  Mode in the sidebar sets the ID numbers of the new objects.
+  into K2000 samples. You can also import other Kurzweil files. The list
+  "Numbers for new objects" on the left sets the numbers of the objects.
 - To make a program that you can play, do these steps:
   1. Set the root keys of the samples. Use Set Root Key or Guess Root.
   2. Select the samples.
@@ -53,10 +53,12 @@ You must have a MIDI interface. Connect it to the MIDI In and MIDI Out
 connectors of the K2000. Then set the K2000 to Program mode.
 - To hear your changes on the K2000, open a program and click
   Hear on K2000.
-- To edit a program that is in the K2000, click From K2000. Select the
-  program and click Open.
-- To save a program in the K2000, click Save to K2000. Select a new
+- To edit a program that is in the K2000, click Open from K2000. Select
+  the program and click Open.
+- To save this program, click Save to K2000 at the top right. Select a new
   program number, or select Replace program.
+- To save a program from a file in the K2000, click the arrow adjacent to
+  Save to File. Then click Save to K2000.
 
 LICENSE
 This program is free software under the GNU GPL v3 or a later version.
