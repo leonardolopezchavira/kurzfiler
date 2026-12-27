@@ -30,6 +30,11 @@
       <span class="tb-note">Keymap <span class="ke-id"></span></span>
       <input id="ke-name" type="text" class="tf" maxlength="16" spellcheck="false" autocomplete="off" aria-label="Keymap name">
     </div>
+    <div class="tb-sample">
+      <button class="btn" type="button" data-cmd="closeEditor" id="se-back" title="Back (Esc)">‹ Objects</button>
+      <span class="tb-note">Sample <span class="se-id"></span></span>
+      <input id="se-name" type="text" class="tf" maxlength="16" spellcheck="false" autocomplete="off" aria-label="Sample name">
+    </div>
     <div class="tb-flex"></div>
     <h1 class="tb-file" id="st-file">Untitled</h1>
     <span class="tb-note" id="st-dirty" hidden>Edited</span>
@@ -94,6 +99,7 @@
     <aside class="inspector" id="inspector"></aside>
     <section class="editor" id="editor" aria-label="Program editor" hidden></section>
     <section class="editor" id="keymapeditor" aria-label="Keymap editor" hidden></section>
+    <section class="editor" id="sampleeditor" aria-label="Sample editor" hidden></section>
   </div>
 
   <section class="livebar" id="livebar" aria-label="K2000 connection" hidden></section>
@@ -111,8 +117,10 @@
 <script src="program-editor.js"></script>
 <script src="k2-objects.js"></script>
 <script src="k2-keymap.js"></script>
+<script src="k2-sample.js"></script>
 <script src="k2-copy.js"></script>
 <script src="keymap-editor.js"></script>
+<script src="sample-editor.js"></script>
 <script src="k2-sysex.js"></script>
 <script src="live-panel.js"></script>
 <script src="app.js"></script>

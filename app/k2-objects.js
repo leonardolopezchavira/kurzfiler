@@ -125,10 +125,14 @@
     s.headers.forEach((h, i) => { if (h.needsLoad) b[13 + 32 * i] = b[13 + 32 * i] & ~LOAD_DATA | IN_RAM; });
     return b;
   }
-  /** true if the headers that the K2000 sent are those of this sample, at any address */
-  function sameSample(s, data) {
-    const plain = x => x.clone().bodyWith(x.headers.map(() => 0));
-    try { const a = plain(s), b = plain(sample(s.hash, s.name, data).sample); return a.length === b.length && a.every((v, i) => v === b[i]); } catch (e) { return false; }
+  /** true if two samples have the same headers, at any address */
+  function sameHeaders(s, other) {
+    const plain = x => x.clone().bodyWith(x.headers.map(() => 0)), a = plain(s), b = plain(other);
+    return a.length === b.length && a.every((v, i) => v === b[i]);
   }
-  return { KEYMAP_HEAD, keymapSize, keymap, pack, entries, effect, sample, takeSound, moveKeymap, samePlaces, sameKeymap, sameKeymapData, sameWithSamples, hasSound, framesOf, soundOf, sampleBody, sameSample };
+  /** true if two samples have the same sound */
+  const sameSound = (s, other) => s.headers.length === other.headers.length && s.headers.every((h, i) => { const a = h.data, b = other.headers[i].data; return a === b || (!!a && !!b && a.length === b.length && a.every((v, j) => v === b[j])); });
+  /** true if the headers that the K2000 sent are those of this sample */
+  function sameSample(s, data) { try { return sameHeaders(s, sample(s.hash, s.name, data).sample); } catch (e) { return false; } }
+  return { KEYMAP_HEAD, keymapSize, keymap, pack, entries, effect, sample, takeSound, moveKeymap, samePlaces, sameKeymap, sameKeymapData, sameWithSamples, hasSound, framesOf, soundOf, sampleBody, sameHeaders, sameSound, sameSample };
 });

@@ -83,7 +83,7 @@ function buildMenu() {
       label: 'Object', submenu: [
         cmd('Rename…', 'rename'), { type: 'separator' },
         { label: 'Sample', enabled: false },
-        cmd('Set Root Key…', 'setRoot', 'CmdOrCtrl+R'), cmd('Guess Root from Name', 'guessRoot'), cmd('AltStart to SampleEnd', 'altStart'), cmd('Play Sample', 'play'),
+        cmd('Edit Sample', 'editSample', 'CmdOrCtrl+T'), cmd('Set Root Key…', 'setRoot', 'CmdOrCtrl+R'), cmd('Guess Root from Name', 'guessRoot'), cmd('AltStart to SampleEnd', 'altStart'), cmd('Play Sample', 'play'),
         { type: 'separator' }, { label: 'Keymap', enabled: false },
         cmd('Edit Keymap', 'editKeymap', 'CmdOrCtrl+K'), cmd('New Keymap', 'newKeymap'), cmd('Duplicate Keymap', 'duplicateKeymap'), cmd('Compact Keymap', 'compact'), cmd('New Velocity Split Keymap…', 'velosplit'),
         { type: 'separator' }, { label: 'Program', enabled: false },
