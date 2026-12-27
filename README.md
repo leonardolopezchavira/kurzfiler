@@ -114,6 +114,8 @@ You can edit a program that is in your K2000 but not on your Mac. This function 
    - **To a .KRZ file on this Mac**: The file contains only the program. The keymaps, samples and effects stay in the K2000.
 9. Click **Save**.
 
+To save a program from a file in the K2000, click the arrow adjacent to **Save to File**. Then click **Save to K2000**.
+
 When you replace a program, KurzFiler does these steps:
 
 1. It compares the program in the K2000 with the program that you opened. If they are different, KurzFiler does not replace the program.
