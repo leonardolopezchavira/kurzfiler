@@ -16,7 +16,7 @@
 
   /**
    * host: { head: the part of the top bar with the number and the name, objects(): Map, change(label, fn, mergeKey), dialog, toast, rename(hash, name), back(): the text of the back button,
-   *   play(view, from), adjust(view), stop(), playing(): true or false, outside(): { possible, name, open(hash, sound): true if the audio editor has the sound }, editOutside(hash, sound), showFile(hash, sound): shows the file that the audio editor has, closed() }
+   *   play(view, from), adjust(view), stop(), playing(): true or false, closed() }
    */
   window.createSampleEditor = function (el, host) {
     let hash = null, sound = 0, gesture = 0, snap = true;
@@ -99,8 +99,7 @@
           <div class="pe-grid">${card('Start, loop and end', S.POINTS.map(row).join('')
             + `<div class="pe-row se-row"><span class="pe-label">Loop</span><label class="pe-switch"><input type="checkbox" id="se-looped" aria-label="Loop"><i></i></label></div>`
             + `<label class="lv-check se-snap"><input type="checkbox" id="se-snap"><span>Snap to zero crossings<small>While you drag a point. This prevents clicks.</small></span></label>`)}
-          <div>${card('Loop joint', '<div id="se-has-loop"><canvas id="se-joint" class="se-joint"></canvas><div class="se-ends"><span>End</span><span>Loop start</span></div><p class="hint" id="se-length"></p></div><p class="hint" id="se-no-loop">The sample plays to its end one time. To make a loop, set Loop to on and move the loop start.</p>')}
-          ${card('Sound', '<div class="ke-buttons"><button class="btn small" type="button" data-do="outside" id="se-outside"></button><button class="btn small" type="button" data-cmd="chooseAudioEditor" id="se-choose">Choose Audio Editor…</button><button class="btn small" type="button" data-do="file" id="se-file" title="Shows the WAV file in the Finder, so that you can drag it to an application">Show WAV File</button><button class="btn small" type="button" data-cmd="replaceSound">Replace Sound…</button></div><p class="hint" id="se-outside-text"></p>')}</div>
+          ${card('Loop joint', '<div id="se-has-loop"><canvas id="se-joint" class="se-joint"></canvas><div class="se-ends"><span>End</span><span>Loop start</span></div><p class="hint" id="se-length"></p></div><p class="hint" id="se-no-loop">The sample plays to its end one time. To make a loop, set Loop to on and move the loop start.</p>')}
           </div></div></div></div>`;
       $('#se-snap', el).checked = snap;
       new ResizeObserver(draw).observe($('#se-graph', el));
@@ -120,9 +119,6 @@
       $('#se-size', el).textContent = `${number(n)} samples · ${time(n, v.rate)} · ${Math.round(v.rate).toLocaleString('en-US')} Hz` + (cut ? `. The file keeps only the part from Start to End.` : '');
       $('#se-has-loop', el).hidden = !looping; $('#se-no-loop', el).hidden = looping; $('#se-showloop', el).disabled = !looping;
       $('#se-length', el).textContent = `The loop has ${number(v.end - v.loop + 1)} samples (${time(v.end - v.loop + 1, v.rate)}). If the line has a step in the middle, you can hear a click.`;
-      const out = host.outside(), open = out.possible && out.open(hash, sound); $('#se-outside', el).hidden = $('#se-choose', el).hidden = !out.possible; $('#se-file', el).hidden = !open;
-      $('#se-outside', el).textContent = 'Edit in ' + (out.name || 'Audio Editor') + (out.name ? '' : '…');
-      $('#se-outside-text', el).textContent = open ? `${out.name || 'The audio editor'} has this sound. Save the WAV file there with the same name. KurzFiler then gets the changes. If ${out.name || 'the editor'} makes a new file, click Replace Sound and select that file.` : 'Replace Sound gets the sound from an audio file. The name, the root key and the keymaps stay the same.';
       played(); draw();
       if (host.playing()) host.adjust(v);
     }
@@ -169,8 +165,6 @@
         case 'showloop': { const n = v.end - v.loop + 1; return show(v.loop - n * .1, n * 1.2); }
         case 'in': return zoom(.5);
         case 'out': return zoom(2);
-        case 'file': return host.showFile(hash, sound);
-        case 'outside': return host.editOutside(hash, sound);
       }
     });
     el.addEventListener('wheel', e => {

@@ -1,5 +1,5 @@
 /*
- * KurzFiler for macOS — the start, the loop and the sound of a sample, for the sample editor.
+ * KurzFiler for macOS — the start, the loop and the end of a sample, for the sample editor.
  * No dependencies except krz-core; works in Node and in the browser. GPL v3 or later.
  *
  * A file has only the sound from the start to the end of a sample. So that the user can move these points out again,
@@ -15,7 +15,6 @@
   const LOOP_OFF = 0x80;                // flag of a header
   const NEAR = 2048;                    // the distance to look for a zero crossing while a point is dragged
   const POINTS = ['start', 'alt', 'loop', 'end'];
-  const TOLERANCE = 4;                  // editors add a very small noise (dither) when they write 16 bits
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const at = (d, i) => (d[2 * i] << 8 | d[2 * i + 1]) << 16 >> 16;
@@ -84,85 +83,6 @@
     return to;
   }
 
-  // ---------------------------------------------------------------- the sound goes to an audio editor and comes back
-  /**
-   * one sound of a sample as a WAV file: { name, data, loop }. loop is the loop in the file, or null. From now on, the
-   * sound from the start to the end is all that is known of it, because the audio editor gets no more than this.
-   */
-  function toWAV(s, sound = 0) {
-    const c = s.clone(); c.headers = headersOf(c, sound);
-    for (const h of headersOf(s, sound)) delete h.source;
-    const h = c.headers[0], loop = h.looped && h.sampleLoopStart < h.sampleEnd ? { start: h.sampleLoopStart, end: h.sampleEnd } : null;
-    if (!loop) for (const x of c.headers) x.flags |= LOOP_OFF;
-    return Object.assign(K.exportWAVs([c])[0], { loop });
-  }
-  const samplesOf = d => Int16Array.from({ length: d.length >> 1 }, (_, i) => at(d, i));
-  /** the place of a short sound in a longer one, or null. Up to 5 % of it can be different, for example because of a fade. */
-  function placeIn(small, large) {
-    const n = small.length, last = large.length - n, near = (d, i) => Math.abs(small[i] - large[i + d]) <= TOLERANCE;
-    let peak = 0; for (let i = 0; i < n; i++) if (Math.abs(small[i]) > Math.abs(small[peak])) peak = i;
-    const step = Math.max(1, Math.floor(n / 64));
-    const fits = d => {
-      let bad = 0; for (let i = 0; i < n; i += step) if (!near(d, i) && ++bad > 8) return false;
-      bad = 0; for (let i = 0; i < n; i++) if (!near(d, i) && ++bad > n / 20) return false;
-      return true;
-    };
-    for (const d of [0, last]) if (fits(d)) return d;
-    for (let d = 1; d < last; d++) if (near(d, peak) && fits(d)) return d;
-    return null;
-  }
-  const bytesOf = c => { const d = new Uint8Array(2 * c.length); for (let i = 0; i < c.length; i++) { d[2 * i] = c[i] >> 8 & 255; d[2 * i + 1] = c[i] & 255; } return d; };
-  const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
-  /**
-   * puts other audio into one sound of a sample: { sample, sure, notes }. audio is what K.readAudio returns. sent is the
-   * loop that toWAV wrote: if the file still has it, or has none, the loop stays at the same place of the sound. sure is
-   * false if this place was not found. The sample is the same one if nothing changed.
-   */
-  function replace(s, sound, audio, sent) {
-    const v = view(s, sound), notes = [], frames = audio.channels[0].length, old = samplesOf(v.channels[0]);
-    if (!frames) throw new Error('The audio file contains no samples.');
-    let channels = audio.channels;
-    if (s.stereo && channels.length === 1) { channels = [channels[0], channels[0]]; notes.push('The file is mono, so both channels have the same sound.'); }
-    if (!s.stereo && channels.length === 2) { channels = [channels[0].map((x, i) => (x + channels[1][i]) >> 1)]; notes.push('The file is stereo. This sample is mono, so KurzFiler mixed the two channels.'); }
-
-    const h0 = headersOf(s, sound)[0], keepsRate = Math.abs(audio.rate / v.rate - 1) < 0.001, period = keepsRate ? h0.samplePeriod : Math.floor(1e9 / audio.rate), ratio = h0.samplePeriod / period;
-    let shift = 0, sure = true;
-    if (!keepsRate) sure = Math.abs(frames - v.frames * ratio) <= 2 + frames / 1000;
-    else if (frames !== v.frames) {
-      const d = frames < v.frames ? placeIn(channels[0], old) : placeIn(old, channels[0]);
-      if (d === null) sure = false; else shift = frames < v.frames ? -d : d;
-    }
-    const map = x => clamp(Math.round(x * ratio) + shift, 0, frames - 1), whole = v.end === v.frames - 1, p = { start: v.start ? map(v.start) : 0 };
-    p.end = Math.max(p.start, whole && (!loops(v) || !sure) ? frames - 1 : map(v.end));
-    p.loop = loops(v) ? clamp(map(v.loop), p.start, p.end) : p.end;
-    // some programs write the place after the last value as the end
-    const l = audio.info.loop, f = l && { start: l.start, end: l.end === frames ? frames - 1 : l.end }, isNew = f && f.start >= 0 && f.start < f.end && f.end < frames && !(sent && f.start === sent.start && f.end === sent.end);
-    if (isNew) { p.loop = f.start; p.end = f.end; p.start = Math.min(p.start, p.loop); sure = true; }
-    p.alt = v.alt === v.start ? p.start : v.alt === v.end ? p.end : clamp(map(v.alt), p.start, p.end);
-    if (!loops(v)) sure = true;
-
-    const data = channels.map(bytesOf), places = POINTS.every(x => p[x] === v[x]);
-    if (keepsRate && places && (!isNew || v.looped) && data.every((d, i) => same(d, v.channels[i]))) return { sample: s, sure: true, notes: [] };
-    const sample = edit(s, sound, (h, i) => {
-      if (period !== h.samplePeriod) { h.maxPitch += Math.round(1200 * Math.log2(period / h.samplePeriod)); h.samplePeriod = period; }
-      if (isNew) h.flags &= ~LOOP_OFF;
-      put(h, data[i], p);
-    });
-    return { sample, sure, notes };
-  }
-
-  /**
-   * finds the file for each sound: [index of the file or -1, …]. sounds: [{ name, root }], files: [{ name, root or undefined }].
-   * Other programs change the names a little, so that it also looks for a file with the name and the same root key.
-   */
-  function match(sounds, files) {
-    const plain = t => t.toLowerCase().replace(/\.[a-z0-9]{2,4}$/, '').replace(/[^a-z0-9#]/g, ''), names = files.map(f => plain(f.name)), free = new Set(files.keys()), out = sounds.map(() => -1);
-    const find = test => sounds.forEach((s, i) => { if (out[i] >= 0) return; const l = [...free].filter(f => test(s, f)); if (l.length === 1) { out[i] = l[0]; free.delete(l[0]); } });
-    const has = (s, f) => plain(s.name) && names[f].startsWith(plain(s.name));
-    find((s, f) => names[f] === plain(s.name + K.noteName(s.root))); find((s, f) => has(s, f) && files[f].root === s.root); find((s, f) => names[f] === plain(s.name));
-    return out;
-  }
-
   // ---------------------------------------------------------------- the waveform
   const BLOCK = 256, blocks = new WeakMap();
   /** the lowest and the highest value of each block of a sound, so that a long waveform is drawn quickly */
@@ -179,5 +99,5 @@
     while (i < to) { if (b && i % BLOCK === 0 && i + BLOCK <= to) { const k = i / BLOCK; if (b.lo[k] < lo) lo = b.lo[k]; if (b.hi[k] > hi) hi = b.hi[k]; i += BLOCK; } else one(at(d, i++)); }
     return [lo, hi];
   }
-  return { POINTS, whyNotEditable, view, loops, move, setLooped, nextZero, snap, toWAV, replace, match, range, value: at };
+  return { POINTS, whyNotEditable, view, loops, move, setLooped, nextZero, snap, range, value: at };
 });

@@ -12,7 +12,6 @@ function example() {
   const k = O.pack(Object.assign(new K.KKeymap(K.makeHash(212, 37), 'Glass Keys'), { method: 0x17, entrySizeField: 6, maps })), rom = sample(230, 'Rom Piano', [[60, tone(200, 50)]], 20); rom.headers[0].flags = 0;
   return Buffer.from(K.writeKRZ([P.set(P.newProgram(201, 'Night Glass'), 0, P.LAYER_FIELDS.keymap[0], 212), k, sample(228, 'Glass Low', [[48, tone(N, 150)]], 12000), sample(229, 'Glass High', [[72, tone(9000, 100)], [96, tone(6000, 50)]], 3000), rom], 'krz'));
 }
-function wav(c, loop, root = 60) { const s = new K.KSample(1, 'x'), h = new K.SoundHeader(); h.rootkey = root; h.sampleEnd = c.length - 1; h.sampleLoopStart = loop ?? h.sampleEnd; h.data = new Uint8Array(2 * c.length); c.forEach((v, i) => { h.data[2 * i] = v >> 8 & 255; h.data[2 * i + 1] = v & 255; }); s.headers.push(h); return Buffer.from(S.toWAV(s).data); }
 (async () => {
   const browser = await chromium.launch(), ctx = await browser.newContext({ viewport: { width: 1360, height: 830 }, deviceScaleFactor: shots ? 2 : 1, colorScheme: light ? 'light' : 'dark', acceptDownloads: true });
   await ctx.addInitScript({ path: path.join(__dirname, 'fake-k2000.js') });
@@ -36,7 +35,6 @@ function wav(c, loop, root = 60) { const s = new K.KSample(1, 'x'), h = new K.So
   const undo = () => page.evaluate(() => kf.run('undo')), doing = n => page.click(`#sampleeditor [data-do=${n}]`);
   const drag = async (p, dx, alt) => { const b = await page.locator('.se-mark.' + p + ' b').boundingBox(), x = b.x + b.width / 2, y = b.y + 8; await page.mouse.move(x, y); if (alt) await page.keyboard.down('Alt'); await page.mouse.down(); await page.mouse.move(x + dx / 2, y); await page.mouse.move(x + dx, y); await page.mouse.up(); if (alt) await page.keyboard.up('Alt'); };
   const dialog = t => page.waitForFunction(x => document.querySelector('#dlg').open && document.querySelector('#dlg-title').textContent === x, t), button = t => page.click(`#dlg-buttons button:text-is("${t}")`);
-  const replace = async (name, buffer) => { const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#sampleeditor [data-cmd=replaceSound]')]); await fc.setFiles({ name, mimeType: '', buffer }); };
 
   if (file) { await open(path.basename(file), fs.readFileSync(file)); const h = await page.evaluate(() => [...kf.state.objects.values()].filter(o => o instanceof KRZ.KSample && !K2S.whyNotEditable(o)).map(o => o.hash)); for (const x of h) { await page.evaluate(n => { kf.sampleEditor.open(n); }, x); await shot('file-sample-' + (x & 1023)); await doing('showloop').catch(() => { }); await shot('file-loop-' + (x & 1023)); await page.keyboard.press('Escape'); } ok('all ' + h.length + ' samples open, without a change', await page.evaluate(() => kf.state.objects === kf.state.saved)); }
 
@@ -71,23 +69,13 @@ function wav(c, loop, root = 60) { const s = new K.KSample(1, 'x'), h = new K.So
   await page.click('[data-do=edit]'); ok('the keymap editor opens the sample of the range', await page.isVisible('#se-wave') && !(await page.isVisible('#ke-map')) && await val('name') === 'Glass Low' && (await page.textContent('#se-back')).includes('Keymap')); await page.keyboard.press('Escape');
   ok('Esc goes back to the keymap', await page.isVisible('#ke-map') && await page.evaluate(() => ['editing', 'keymapping'].every(c => document.body.classList.contains(c)) && !document.body.classList.contains('sampling') && document.querySelector('#ke-map').children.length > 128)); await page.keyboard.press('Escape'); ok('and then to the list', await page.isVisible('#rows'));
 
-  // another sound
-  await open('Test.krz', example()); await edit('Glass Low'); await replace('New.wav', wav(tone(N, 150).slice(1500))); await page.waitForFunction(() => kf.state.undo.length === 1); ok('a file replaces the sound, and the loop stays in place', same(await view(), [0, 0, 10500, N - 1501]), await view());
-  await undo(); ok('undo brings the old sound back', same(await view(), start)); await replace('Bad.wav', Buffer.from('nothing')); await page.waitForSelector('.toast.err'); ok('a wrong file changes nothing', same(await view(), start)); await page.keyboard.press('Escape');
-
-  // files from another program for more than one sample
-  await row('Glass Low').click(); await page.keyboard.down('Control'); await row('Glass High').click(); await page.keyboard.up('Control');
-  const [many] = await Promise.all([page.waitForEvent('filechooser'), page.evaluate(() => { kf.run('replaceSound'); })]); await many.setFiles([{ name: 'glass_low_c3_v127.wav', mimeType: '', buffer: wav(tone(9000, 100), 4000, 48) }, { name: 'Glass High C7.wav', mimeType: '', buffer: wav(tone(4000, 50), 1000) }]);
-  await dialog('Replace Sounds'); const chosen = await page.$$eval('#dlg-body select', l => l.map(x => x.selectedOptions[0].textContent)); ok('each file is at its sound', same(chosen, ['glass_low_c3_v127.wav', 'Do not change', 'Glass High C7.wav']), chosen); await shot('sample-6-replace'); await button('Replace'); await page.waitForFunction(() => kf.state.undo.length === 1);
-  ok('all are replaced in one step', await page.evaluate(() => { const o = i => kf.state.objects.get(KRZ.makeHash(i, 38)).headers.map(h => [h.frames, h.sampleLoopStart]).join(); return kf.state.undo.length === 1 && o(228) === '9000,4000' && o(229) === '9000,3000,4000,1000'; }));
-
   // the K2000 gets a changed sample
   await open('Test.krz', example()); await row('Night Glass').dblclick(); await page.waitForSelector('#pe-name'); await page.click('#lv-main'); await dialog('Send Objects to the K2000'); await button('Send'); const ready = () => page.waitForFunction(() => document.querySelector('#livebar').dataset.state === 'ready' && !kf.live.busy() && !document.querySelector('#dlg').open); await ready();
   const count = t => page.evaluate(x => [...k2000.objects].filter(([n, o]) => o.ram && n.startsWith(x)).length, t); ok('two samples are in the K2000', await count('134') === 2);
   const change = fn => page.evaluate(f => { const h = KRZ.makeHash(228, 38); kf.sampleEditor.open(h); const s = kf.state.objects.get(h), n = new Function('s', 'S', 'return ' + f)(s, K2S); const next = new Map(kf.state.objects).set(h, n); kf.state.undo.push({ label: 'x', objects: kf.state.objects }); kf.state.objects = next; kf.live.follow(); }, fn);
   await change("S.move(s, 0, 'loop', 9000)"); await page.waitForTimeout(200); ok('nothing is sent while the sample editor is open', !(await page.evaluate(() => document.querySelector('#dlg').open)));
   await page.keyboard.press('Escape'); await dialog('Send Objects to the K2000'); let text = await page.textContent('#dlg-body'); ok('after it closes, KurzFiler offers to send only the changed sample', text.includes('228 Glass Low') && !text.includes('229'), text); await button('Send'); await ready(); ok('the old sample stays in the K2000', await count('134') === 3);
-  await change("S.replace(s, 0, { channels: [Int16Array.from({ length: s.headers[0].frames }, (_, i) => S.value(s.headers[0].data, i) * (i > 20000 ? .5 : 1))], rate: 44100, info: {} }).sample"); await page.keyboard.press('Escape'); await dialog('Send Objects to the K2000'); ok('a new sound with the same points is noticed too', (await page.textContent('#dlg-body')).includes('228 Glass Low')); await button('Send'); await ready();
+  await change("(() => { const c = s.clone(), h = c.headers[0]; h.data = h.data.map((v, i) => i > 40000 ? 0 : v); delete h.source; return c; })()"); await page.keyboard.press('Escape'); await dialog('Send Objects to the K2000'); ok('a new sound with the same points is noticed too', (await page.textContent('#dlg-body')).includes('228 Glass Low')); await button('Send'); await ready();
   await page.click('#lv-main'); await page.click('#lv-main'); await ready(); ok('it is not sent a second time', await count('134') === 4, await count('134'));
   ok('no errors in the page', !errors.length, errors);
   await browser.close(); console.log(fail ? fail + ' failed' : 'all sample editor tests passed'); process.exit(fail ? 1 : 0);

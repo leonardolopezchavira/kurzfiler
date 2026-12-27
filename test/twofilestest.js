@@ -105,7 +105,7 @@ const file = (name, l) => ({ name, mimeType: '', buffer: Buffer.from(K.writeKRZ(
     const on = {}, port = (id, more) => Object.assign({ id, name: 'UM-ONE', state: 'connected', open: async () => { } }, more), input = port('i1', { onmidimessage: null }), access = new EventTarget();
     window.k2000 = new FakeK2000(b => input.onmidimessage && input.onmidimessage({ data: b }), 0); access.inputs = new Map([['i1', input]]); access.outputs = new Map([['o1', port('o1', { send: b => k2000.receive(b) })]]); navigator.requestMIDIAccess = async () => access;
     window.test = { on, disk: {}, next: null, reply: null, dirty: null }; const T = window.test;
-    window.kfNative = { openDialog: async () => [T.next], readFile: async p => T.disk[p], saveDialog: async () => T.next, writeFile: async (p, d) => { T.disk[p] = d; return true; }, setTitle: t => { T.dirty = t.dirty; }, updateMenu() { }, addRecent() { }, closeReply: r => { T.reply = r; }, pathForFile: () => null, audioEditor: async () => ({ path: null, name: "", found: [] }), onAudioEdited() { },
+    window.kfNative = { openDialog: async () => [T.next], readFile: async p => T.disk[p], saveDialog: async () => T.next, writeFile: async (p, d) => { T.disk[p] = d; return true; }, setTitle: t => { T.dirty = t.dirty; }, updateMenu() { }, addRecent() { }, closeReply: r => { T.reply = r; }, pathForFile: () => null,
       onMenu: f => { on.menu = f; }, onOpenFiles: f => { on.open = f; }, onImportFiles() { }, onCloseRequest: f => { on.close = f; } };
   });
   await app.goto('file://' + path.join(__dirname, '..', 'app', 'index.html'));

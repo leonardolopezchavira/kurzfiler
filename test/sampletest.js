@@ -12,7 +12,7 @@ function make(sounds, stereo, loop = 1000) {
   return s;
 }
 const points = (s, i = 0) => { const v = S.view(s, i); return [v.start, v.alt, v.loop, v.end]; }, eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const saved = s => [...K.parseKRZ(K.writeKRZ([s], 'krz')).objects.values()][0], audio = (channels, loop, rate = 44100) => ({ channels, rate, info: loop ? { loop } : {} });
+const saved = s => [...K.parseKRZ(K.writeKRZ([s], 'krz')).objects.values()][0];
 
 // points
 const one = make([tone()]); let s = S.move(one, 0, 'start', 200);
@@ -39,41 +39,14 @@ ok('next and previous zero crossing', S.nextZero(d, 'loop', 1000, 1) === 1050 &&
 ok('the first and the last value stay possible', S.snap(d, 'start', 0) === 0 && S.snap(d, 'end', N - 1) === N - 1);
 const w = tone(); let [lo, hi] = S.range(d, 100, 2000), part = w.slice(100, 2000); ok('the waveform has the right limits', lo === Math.min(...part) && hi === Math.max(...part), [lo, hi]);
 
-// to an audio editor and back
-const out = S.toWAV(one), back = K.readAudio(out.data, out.name); ok('the WAV file has the sound and the loop', eq([...back.channels[0]], [...tone()]) && eq(back.info.loop, { start: 1000, end: 4999 }) && eq(out.loop, back.info.loop) && back.rate === 44100);
-ok('a file without a change changes nothing', S.replace(one, 0, back, out.loop).sample === one); ok('no loop goes into the file if there is none', K.readAudio(S.toWAV(make([tone()], false, N - 1)).data, 'x.wav').info.loop === undefined);
-const cutOne = S.move(one, 0, 'start', 200), cutOut = S.toWAV(cutOne); ok('the audio editor gets the part from the start to the end', K.readAudio(cutOut.data, 'x').channels[0].length === 4800 && eq(points(cutOne), [0, 0, 800, 4799]), points(cutOne));
-const rep = (ch, loop, sent = out.loop, base = one, rate) => { const r = S.replace(base, 0, audio(Array.isArray(ch) ? ch : [ch], loop, rate), sent); return Object.assign(r, { p: points(r.sample) }); };
-let r = rep(tone().map(x => x >> 1)); ok('a new volume keeps the points', r.sure && eq(r.p, [0, 0, 1000, 4999]) && r.sample.headers[0].data.length === 2 * N, r.p);
-r = rep(tone().slice(300)); ok('a cut at the start moves the loop with the sound', r.sure && eq(r.p, [0, 0, 700, 4699]), r.p);
-r = rep(tone().slice(300), { start: 1000, end: 4699 }, { start: 1000, end: 4699 }); ok('also if the file still has the old loop', eq(r.p, [0, 0, 700, 4699]), r.p);
-r = rep(tone().slice(300, 4000).map((x, i) => x + i % 3 - 1)); ok('also with a cut at both ends and dither', r.sure && eq(r.p, [0, 0, 700, 3699]), r.p);
-r = rep(Int16Array.from([...new Array(100).fill(0), ...tone()])); ok('also with silence before it', r.sure && eq(r.p, [0, 0, 1100, 5099]), r.p);
-r = rep(Int16Array.from([...tone(), ...new Array(900).fill(0)])); ok('sound after the loop end is kept, but does not play', r.sure && eq(r.p, [0, 0, 1000, 4999]) && S.view(r.sample).frames === 5900, r.p);
-r = rep(tone(), { start: 2000, end: 2999 }); ok('a new loop in the file is used', eq(r.p, [0, 0, 2000, 2999]) && S.view(r.sample).frames === N, r.p);
-r = rep(tone(), { start: 2000, end: 2999 }, undefined, S.setLooped(one, 0, false)); ok('it also turns the loop on', r.sample.headers[0].looped);
-r = rep(tone(), { start: 4000, end: 9000 }); ok('a loop outside of the sound is not used', eq(r.p, [0, 0, 1000, 4999]), r.p);
-r = rep(Int16Array.from({ length: 3000 }, (_, i) => (i * 7919) % 20000 - 10000)); ok('for a different sound, the user must look at the loop', !r.sure && eq(r.p, [0, 0, 1000, 2999]), r.p);
-r = rep(tone().slice(0, 700)); ok('a loop that was cut off is not outside', r.p[2] <= r.p[3] && r.p[3] === 699, r.p);
-r = rep(tone().filter((_, i) => i % 2 === 0), null, out.loop, one, 22050); ok('another sample rate moves the loop and keeps the pitch', eq(r.p, [0, 0, 500, 2499]) && Math.round(r.sample.headers[0].sampleRate) === 22050 && Math.abs(r.sample.headers[0].maxPitch - one.headers[0].maxPitch - 1200) <= 1, [r.p, r.sample.headers[0].maxPitch, one.headers[0].maxPitch]);
-r = rep(tone().slice(0, 4000), { start: 2000, end: 4000 }); ok('a loop end after the last value is the last value', eq(r.p, [0, 0, 2000, 3999]), r.p);
-{ const m = S.match([{ name: 'Glass Low', root: 48 }, { name: 'Glass Low', root: 60 }, { name: 'Bell', root: 60 }, { name: 'Pad', root: 60 }], [{ name: 'bell.wav' }, { name: 'glass_low_c4_v127.wav', root: 60 }, { name: 'Glass Low C3.wav', root: 48 }, { name: 'Other.wav' }]); ok('files find their sounds', eq(m, [2, 1, 0, -1]), m); }
-{ const m = one.clone(); m.setRootKey(48); const x = S.replace(m, 0, audio([tone().slice(9)]), out.loop).sample.headers[0]; ok('the root key and the tuning stay', x.rootkey === 48 && x.maxPitch === m.headers[0].maxPitch); }
-r = rep([tone(), tone().map(x => x >> 1)]); ok('stereo is mixed for a mono sample', r.sample.headers.length === 1 && r.notes.length === 1);
-r = S.replace(two, 0, audio([tone().slice(10)])); ok('mono goes to both channels of a stereo sample', r.sample.headers.length === 2 && r.sample.headers.every(h => h.frames === N - 10) && r.notes.length === 1);
-r = S.replace(roots, 1, audio([tone(3000, 40).slice(500)])); ok('the other sounds of the sample stay', r.sample.headers[0].data === roots.headers[0].data && r.sample.headers[1].frames === 2500);
-{ const once = make([tone()], false, N - 1), x = S.replace(once, 0, audio([tone(7000)])); ok('a longer sound without a loop plays to its end', x.sure && eq(points(x.sample), [0, 0, 6999, 6999]), points(x.sample)); }
-{ const quiet = make([new Int16Array(400000)], false, 5), t = Date.now(); S.replace(quiet, 0, audio([Int16Array.from({ length: 300000 }, (_, i) => i % 2 ? 9000 : -9000)])); const saw = make([Int16Array.from({ length: 400000 }, (_, i) => i % 100 < 50 ? 9000 : -9000 + i % 7 * 50)]); S.replace(saw, 0, audio([Int16Array.from({ length: 300000 }, (_, i) => i % 90 < 50 ? 9000 : -9000)])); ok('the search is quick', Date.now() - t < 2500, Date.now() - t); }
-
 for (const file of process.argv.slice(2)) {
   const data = new Uint8Array(fs.readFileSync(file)); if (K.detectKind(data) !== 'krz') continue;
   const o = K.parseKRZ(data).objects, before = K.writeKRZ(o, 'raw'); let n = 0, bad = [];
   for (const x of [...o.values()].filter(x => x instanceof K.KSample)) x.soundIndexes().forEach((h, i) => {
     if (S.whyNotEditable(x, i)) return; n++;
-    const e = S.toWAV(x, i); if (S.replace(x, i, K.readAudio(e.data, e.name), e.loop).sample !== x) bad.push([x.id, i, 'round trip']);
     const v = S.view(x, i), a = Math.min(40, v.end), m = S.move(S.move(S.move(x, i, 'start', a), i, 'start', 0), i, 'loop', v.loop), l = [...new Map(o).set(x.hash, m).values()];
-    if (v.alt === 0 && Buffer.compare(Buffer.from(K.writeKRZ(l, 'raw')), Buffer.from(before))) bad.push([x.id, i, 'move there and back']);
+    if (v.alt === 0 && Buffer.compare(Buffer.from(K.writeKRZ(l, 'raw')), Buffer.from(before))) bad.push([x.id, i, 'there and back']);
   });
-  ok(file.split('/').pop().slice(0, 12) + ': ' + n + ' sounds go out and come back without a change', !bad.length, bad.slice(0, 5));
+  ok(file.split('/').pop().slice(0, 12) + ': ' + n + ' sounds: the points go there and back without a change', !bad.length, bad.slice(0, 5));
 }
 console.log(fail ? fail + ' failed' : 'all sample tests passed'); process.exit(fail ? 1 : 0);

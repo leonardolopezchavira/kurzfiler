@@ -94,18 +94,18 @@
    * apply a change: fn receives a copy of the object map and mutates it.
    * Changes in a row with the same mergeKey (one drag of a slider) are one undo step.
    */
-  function change(label, fn, mergeKey, d = state) {
-    const next = new Map(d.objects);
+  function change(label, fn, mergeKey) {
+    const next = new Map(state.objects);
     const result = fn(next);
     if (result === false) return false;
-    const last = d.undo[d.undo.length - 1];
-    if (!(mergeKey && last && last.mergeKey === mergeKey && !d.redo.length && dirty(d))) {
-      d.undo.push({ label, objects: d.objects, mergeKey });
-      if (d.undo.length > 500) d.undo.shift();
+    const last = state.undo[state.undo.length - 1];
+    if (!(mergeKey && last && last.mergeKey === mergeKey && !state.redo.length && dirty())) {
+      state.undo.push({ label, objects: state.objects, mergeKey });
+      if (state.undo.length > 500) state.undo.shift();
     }
-    d.redo = []; d.layer = null;
-    d.objects = next;
-    for (const h of [...d.sel]) if (!next.has(h)) d.sel.delete(h);
+    state.redo = []; state.layer = null;
+    state.objects = next;
+    for (const h of [...state.sel]) if (!next.has(h)) state.sel.delete(h);
     update();
     return true;
   }
@@ -272,7 +272,7 @@
   function refreshActions() { const a = $('#insp-actions'); if (a) a.innerHTML = actionButtons(); }
   function actionButtons() {
     const b = (cmd, label) => commands[cmd].enabled() ? `<button class="btn small" data-cmd="${cmd}">${label}</button>` : '';
-    return [b('rename', 'Rename…'), b('duplicateProgram', 'Duplicate Program'), b('duplicateKeymap', 'Duplicate Keymap'), b('editOutside', 'Edit in ' + (audioEditor ? esc(audioEditor) : 'Audio Editor…')), b('replaceSound', 'Replace Sound…'), b('setRoot', 'Set Root Key…'), b('guessRoot', 'Guess Root'), b('newInstrument', 'New Instrument…'), b('newDrumset', 'New Drumset…'),
+    return [b('rename', 'Rename…'), b('duplicateProgram', 'Duplicate Program'), b('duplicateKeymap', 'Duplicate Keymap'), b('setRoot', 'Set Root Key…'), b('guessRoot', 'Guess Root'), b('newInstrument', 'New Instrument…'), b('newDrumset', 'New Drumset…'),
       b('compact', 'Compact Keymap'), b('velosplit', 'Velocity Split…'), b('selectDependants', 'Select Dependants'), b('selectUsers', 'Select Users'),
       b('exportWav', 'Export WAV…'), b('saveSelected', 'Save Selected…'), b('delete', 'Delete')].join('');
   }
@@ -475,73 +475,11 @@
       if (playing.loop) { const rate = playing.buffer.sampleRate; playing.loopStart = v.loop / rate; playing.loopEnd = (v.end + 1) / rate; }
     },
     stop: () => stopAudio(), playing: () => !!playing,
-    outside: () => ({ possible: !!native, name: audioEditor, open: (h, sound) => { const o = state.objects.get(h); return [...outside.values()].some(x => x.doc === state && x.mark === o.mark && x.sound === sound); } }),
-    showFile: (h, sound) => { const s = state.objects.get(h); for (const [k, x] of outside) if (x.doc === state && x.mark === s.mark && x.sound === sound) native.showEdit(k); },
-    editOutside: (h, sound) => editOutside([[state.objects.get(h), sound]]),
     closed: () => { editorClosed(); if (keymapEditor.isOpen()) keymapEditor.render(); }
   });
   let playsFrom = null;          // the sound that the sample editor plays
   const openSample = (h, sound) => { stopAudio(); if (sampleEditor.open(h, sound)) update(); };
 
-  // ---- a sound in an audio editor, such as Audacity
-  let audioEditor = '';          // the name of the application, or nothing before the user chose one
-  const outside = new Map();     // key -> { doc, mark, sound, sent: the loop in the WAV file }
-  let outsideKeys = 0;
-  if (native) native.audioEditor().then(e => { audioEditor = e.name; update(); });
-  /** asks for the audio editor; false if the user did not choose one */
-  async function chooseAudioEditor() {
-    const { path, found } = await native.audioEditor();
-    const r = await dialog('Choose Audio Editor', `<p>KurzFiler opens samples in this application:</p>${found.map((e, i) => `<label class="radio"><input type="radio" name="ae" value="${i}" ${e.path === path || (!found.some(x => x.path === path) && !i) ? 'checked' : ''}><span><b>${esc(e.name)}</b><small>${esc(e.path)}</small></span></label>`).join('') || '<p class="hint">KurzFiler found no audio editor that it knows. Click Other Application to select one.</p>'}`,
-      [{ label: 'Other Application…', value: 'other', left: true }, { label: 'Cancel', cancel: true }, ...(found.length ? [{ label: 'Choose', primary: true, collect: b => ({ path: found[+$('input[name=ae]:checked', b).value].path }) }] : [])]);
-    if (!r) return false;
-    const e = r === 'other' ? await native.pickAudioEditor() : await native.setAudioEditor(r.path); if (!e) return false;
-    audioEditor = e.name; update(); return true;
-  }
-  /** opens sounds in the audio editor: [[sample, sound], …] */
-  async function editOutside(list) {
-    if (!audioEditor && !await chooseAudioEditor()) return;
-    const files = list.map(([s, sound]) => {
-      const { name, data, loop } = S.toWAV(s, sound), key = 'a' + ++outsideKeys;
-      for (const [k, x] of outside) if (x.mark === s.mark && x.sound === sound && x.doc === state) outside.delete(k); // only the newest file counts
-      outside.set(key, { doc: state, mark: s.mark, sound, sent: loop }); return { key, name, data };
-    });
-    const error = await native.editAudio(files, [...outside.keys()]);
-    if (error) { for (const f of files) outside.delete(f.key); update(); return alertBox('Could not open the audio editor', `<p>${esc(error)}</p><p>To use a different application, select <b>Object &gt; Choose Audio Editor</b>.</p>`); }
-    update(); toast(`Opened ${files.length === 1 ? 'the sound' : files.length + ' sounds'} in ${audioEditor}. Save there, and KurzFiler gets the changes.`);
-  }
-  /** the audio editor saved a file */
-  function editedOutside({ key, name, data }) {
-    const x = outside.get(key); if (!x) return;
-    const s = docs.includes(x.doc) && [...x.doc.objects.values()].find(o => o.mark && o.mark === x.mark);
-    if (!s) { outside.delete(key); return toast('KurzFiler did not use ' + name + ', because its sample is not open any more.', true); }
-    const r = putSound(x.doc, s, x.sound, name, data, x.sent); if (r && r.loop) x.sent = r.loop; // the next file can have this loop again
-  }
-  /** puts files into more than one sound. The user sees which file goes where, and can change that. */
-  async function replaceSounds(d, list, files) {
-    const read = [], bad = []; for (const f of files) try { read.push({ name: f.name, audio: K.readAudio(f.data, f.name) }); } catch (e) { bad.push(f.name + ': ' + e.message); }
-    if (!read.length) return alertBox('Could not replace the sounds', '<p>' + bad.map(esc).join('<br>') + '</p>');
-    const places = S.match(list.map(([s, i]) => ({ name: s.name, root: S.view(s, i).root })), read.map(f => ({ name: f.name, root: f.audio.info.rootKey })));
-    const r = await dialog('Replace Sounds', `<p>KurzFiler compared the names of the files with the names of the samples. Make sure that each sample has the correct file.</p>` + list.map(([s, i], n) => `<div class="field"><label>${s.id} ${esc(s.name)}<small>Root key ${K.noteName(S.view(s, i).root)}</small></label><select class="tf"><option value="-1">Do not change</option>${read.map((f, j) => `<option value="${j}" ${places[n] === j ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></div>`).join('') + (bad.length ? `<p class="ks-error">${bad.map(esc).join('<br>')}</p>` : ''),
-      [{ label: 'Cancel', cancel: true }, { label: 'Replace', primary: true, collect: b => $$('select', b).map(x => +x.value) }]);
-    if (!r || d !== state) return;
-    const unsure = [], notes = new Set(); let n = 0;
-    change('Replace Sounds', m => {
-      list.forEach(([s, i], k) => { if (r[k] < 0) return; const old = m.get(s.hash), x = S.replace(old, i, read[r[k]].audio); if (x.sample === old) return; m.set(s.hash, x.sample); n++; if (!x.sure) unsure.push(s.id + ' ' + s.name); x.notes.forEach(t => notes.add(t)); });
-      if (!n) return false;
-    });
-    toast(n ? 'Replaced ' + count(n, 'sound') : 'The sounds did not change.');
-    if (unsure.length) notes.add('Make sure that the loop is correct in ' + unsure.slice(0, 5).join(', ') + (unsure.length > 5 ? ' and ' + (unsure.length - 5) + ' more' : '') + '.');
-    if (notes.size) toast([...notes].join('  •  '), true);
-  }
-  /** puts the audio of a file into a sample; null if that is not possible */
-  function putSound(d, s, sound, name, data, sent) {
-    let r; try { const audio = K.readAudio(data, name); r = S.replace(s, sound, audio, sent); r.loop = audio.info.loop; } catch (e) { toast(name + ': ' + e.message, true); return null; }
-    if (r.sample === s) { toast('The sound of ' + s.name + ' did not change.'); return r; }
-    change('Change Sound', m => { m.set(s.hash, r.sample); }, null, d);
-    const notes = [...r.notes]; if (!r.sure) notes.push('KurzFiler could not find the old loop in the new sound. Make sure that the loop is correct.');
-    toast('The sound of sample ' + s.id + ' ' + s.name + ' is new' + (notes.length ? '. ' + notes.join(' ') : ''), notes.length > 0);
-    return r;
-  }
   /** a number that no object has, and that no program or keymap uses for an object that is only in the K2000 */
   function freeHash(type) {
     const used = new Set(state.objects.keys()); for (const o of state.objects.values()) if (o instanceof K.KProgram || o instanceof K.KKeymap) for (const h of o.dependants()) used.add(h);
@@ -1053,23 +991,6 @@
     },
     editKeymap: { enabled: () => selected().length === 1 && selected()[0] instanceof K.KKeymap, run: () => openKeymap(selected()[0].hash) },
     editSample: { enabled: () => selected().length === 1 && selected()[0] instanceof K.KSample && !S.whyNotEditable(selected()[0]), run: () => openSample(selected()[0].hash, subSound) },
-    editOutside: {
-      enabled: () => !!native && (sampleEditor.isOpen() || soundsToEdit().length > 0), run: async () => {
-        if (sampleEditor.isOpen()) return editOutside([[state.objects.get(sampleEditor.hash()), sampleEditor.sound()]]);
-        const l = soundsToEdit(); if (l.length > 20) return toast('Select a maximum of 20 samples.', true);
-        return editOutside(l);
-      }
-    },
-    chooseAudioEditor: { enabled: () => !!native, run: chooseAudioEditor },
-    replaceSound: {
-      enabled: () => sampleEditor.isOpen() || soundsToEdit().length > 0, run: async () => {
-        const list = sampleEditor.isOpen() ? [[state.objects.get(sampleEditor.hash()), sampleEditor.sound()]] : soundsToEdit(), d = state;
-        const files = (await host.open('audio', list.length > 1) || []).filter(Boolean); if (!files.length || d !== state || list.some(([s]) => state.objects.get(s.hash) !== s)) return;
-        const krz = files.find(f => K.detectKind(f.data) === 'krz'); if (krz) return alertBox('Could not replace the sound', `<p><b>${esc(krz.name)}</b> is a Kurzweil file, not an audio file.</p>`);
-        if (list.length === 1) return putSound(d, ...list[0], files[0].name, files[0].data);
-        return replaceSounds(d, list, files);
-      }
-    },
     newKeymap: {
       enabled: () => true, run: () => {
         const k = M.newKeymap(K.hashID(freeHash(K.T_KEYMAP)), 'New Keymap');
@@ -1142,8 +1063,6 @@
         <dt>Hear on K2000</dt><dd style="text-align:left">While you edit a program, KurzFiler sends each change through MIDI to a copy in your K2000. The copy gets the highest free number from 900 thru 999. If your K2000 does not have the keymaps, samples and effect of the program, click Send to send them.</dd>
         <dt>Edit Keymap</dt><dd style="text-align:left">Double-click a keymap. Click a key range to select it. Drag its edge to move it. To make a new range, drag across the keys. Then select a sample, or change the tuning and the volume.</dd>
         <dt>Edit Sample</dt><dd style="text-align:left">Double-click a sample. Drag the lines S (start), A (alt start), L (loop start) and E (end), or type a value. Push the Space bar to hear the sample. The loop changes while it plays.</dd>
-        <dt>Edit in Audio Editor</dt><dd style="text-align:left">Opens the sound in a different application, for example Audacity. When you save the WAV file there with the same name, KurzFiler gets the changes.</dd>
-        <dt>Replace Sound</dt><dd style="text-align:left">Gets the sound from an audio file. The name, the root key and the keymaps stay the same.</dd>
         <dt>Rename</dt><dd style="text-align:left">Select an object and push Return. A name can have a maximum of 16 characters.</dd>
         <dt>New Instrument</dt><dd style="text-align:left">Makes a keymap and a program from the selected samples. Each sample plays at its root key and at the adjacent keys. Set the root keys first.</dd>
         <dt>New Drumset</dt><dd style="text-align:left">Makes a keymap and a program from the selected samples. Each sample gets one key. The first key is C0. The pitch of the samples does not change.</dd>
@@ -1154,8 +1073,6 @@
     }
   };
 
-  /** the sounds of the selected samples: [[sample, sound], …]. For one sample, only the sound that the waveform shows. */
-  const soundsToEdit = () => { const l = selSamples(); return l.flatMap(s => s.soundIndexes().map((_, i) => [s, i]).filter(([, i]) => (l.length > 1 || i === subSound) && !S.whyNotEditable(s, i))); };
   function openNewProgram(added) {
     state.sel = new Set(added); state.anchor = state.focusHash = added[0];
     state.filter = 'all'; state.search = ''; at('search').value = '';
@@ -1234,7 +1151,7 @@
     try { await c.run(); } catch (e) { console.error(e); alertBox('Something went wrong', `<p>${esc(e.message || e)}</p>`); }
   }
   // while a program is edited, the list is hidden, so commands for the selected objects are off
-  const EDITOR_COMMANDS = new Set(['new', 'open', 'revert', 'import', 'save', 'saveAs', 'undo', 'redo', 'fileInfo', 'fillMode', 'about', 'help', 'closeEditor', 'newProgram', 'duplicateProgram', 'live', 'midiSettings', 'openFromSynth', 'saveToSynth', 'editOutside', 'chooseAudioEditor', 'replaceSound']);
+  const EDITOR_COMMANDS = new Set(['new', 'open', 'revert', 'import', 'save', 'saveAs', 'undo', 'redo', 'fileInfo', 'fillMode', 'about', 'help', 'closeEditor', 'newProgram', 'duplicateProgram', 'live', 'midiSettings', 'openFromSynth', 'saveToSynth']);
   const isEnabled = cmd => (!editing() || EDITOR_COMMANDS.has(cmd)) && !!commands[cmd].enabled();
   function syncCommands() {
     const states = {};
@@ -1249,7 +1166,7 @@
   const MENU = [
     ['File', [['new', 'New', '⌘N'], ['open', 'Open…', '⌘O'], ['openFromSynth', 'Open from K2000…', '⇧⌘O'], ['revert', 'Revert'], ['import', 'Import…', '⌘I'], '-', ['remap', 'Remap IDs…'], '-', ['addSecond', 'Add Second File'], ['closeFile', 'Close This File'], '-', ['save', 'Save', '⌘S'], ['saveAs', 'Save As…', '⇧⌘S'], ['saveToSynth', 'Save to K2000…'], ['saveSelected', 'Save Selected…'], ['exportWav', 'Export Samples as WAV…', '⌘E'], '-', ['fileInfo', 'File Information', '⌘J']]],
     ['Edit', [['undo', 'Undo', '⌘Z'], ['redo', 'Redo', '⇧⌘Z'], '-', ['delete', 'Delete', '⌫'], ['copyToOther', 'Copy to Other File'], '-', ['selectAll', 'Select All', '⌘A'], ['deselect', 'Deselect', '⌘D'], ['selectDependants', 'Select Dependants', '⌘↓'], ['selectUsers', 'Select Users', '⌘↑']]],
-    ['Object', [['rename', 'Rename', '↩'], '-', 'Sample', ['setRoot', 'Set Root Key…', '⌘R'], ['guessRoot', 'Guess Root from Name'], ['altStart', 'AltStart to SampleEnd'], ['play', 'Play Sample', 'Space'], ['editSample', 'Edit Sample', '⌘T'], ['replaceSound', 'Replace Sound…'], '-', 'Keymap', ['editKeymap', 'Edit Keymap', '⌘K'], ['newKeymap', 'New Keymap'], ['duplicateKeymap', 'Duplicate Keymap'], ['compact', 'Compact Keymap'], ['velosplit', 'New Velocity Split Keymap…'], '-', 'Program', ['editProgram', 'Edit Program', '⌘P'], ['newProgram', 'New Program', '⇧⌘N'], ['duplicateProgram', 'Duplicate Program'], ['live', 'Hear on K2000', '⌘L'], ['midiSettings', 'MIDI Settings…'], ['newDrumset', 'New Drumset…'], ['newInstrument', 'New Instrument…']]],
+    ['Object', [['rename', 'Rename', '↩'], '-', 'Sample', ['setRoot', 'Set Root Key…', '⌘R'], ['guessRoot', 'Guess Root from Name'], ['altStart', 'AltStart to SampleEnd'], ['play', 'Play Sample', 'Space'], ['editSample', 'Edit Sample', '⌘T'], '-', 'Keymap', ['editKeymap', 'Edit Keymap', '⌘K'], ['newKeymap', 'New Keymap'], ['duplicateKeymap', 'Duplicate Keymap'], ['compact', 'Compact Keymap'], ['velosplit', 'New Velocity Split Keymap…'], '-', 'Program', ['editProgram', 'Edit Program', '⌘P'], ['newProgram', 'New Program', '⇧⌘N'], ['duplicateProgram', 'Duplicate Program'], ['live', 'Hear on K2000', '⌘L'], ['midiSettings', 'MIDI Settings…'], ['newDrumset', 'New Drumset…'], ['newInstrument', 'New Instrument…']]],
     ['Options', [['fillMode', 'Fill Mode…']]],
     ['Help', [['help', 'KurzFiler Help'], ['about', 'About KurzFiler']]]
   ];
@@ -1425,7 +1342,6 @@
     document.body.classList.add('native');
     native.onMenu(cmd => run(cmd));
     native.onOpenFiles(async files => { if (await askSaveChanges('opening another file')) openFiles(files); });
-    native.onAudioEdited(editedOutside);
     native.onImportFiles(files => importFiles(files));
     native.onCloseRequest(async () => { native.closeReply(await askSaveAll('closing')); });
   } else {
@@ -1434,6 +1350,6 @@
   }
 
   // expose for automated tests
-  window.kf = { get state() { return state; }, docs, activate, run, commands, openFiles, importFiles, K, editor, keymapEditor, sampleEditor, live, outside, editedOutside };
+  window.kf = { get state() { return state; }, docs, activate, run, commands, openFiles, importFiles, K, editor, keymapEditor, sampleEditor, live };
   update();
 })();
