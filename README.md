@@ -99,7 +99,7 @@ KurzFiler makes a copy of the program in the K2000. The copy gets the highest fr
 
 **CAUTION: Save the data in the K2000 memory to a disk before you use this function. KurzFiler writes data to this memory.**
 
-You can edit a program that is in your K2000 but not on your Mac. This function is new. We did a test with a K2000 that has OS 3.87. KurzFiler showed the correct list of programs, and it saved a changed program with a new number. We used only a simulated K2000 for the tests of **Replace program** and of large programs.
+You can edit a program that is in your K2000 but not on your Mac. This function is new. We did a test with a K2000 that has OS 3.87. KurzFiler showed the correct list of programs. It saved a changed program with a new number, and it also replaced a program correctly. We used only a simulated K2000 for the tests of large programs.
 
 1. Connect the MIDI interface to the **MIDI In** and **MIDI Out** connectors of the K2000.
 2. Set the K2000 to Program mode.
