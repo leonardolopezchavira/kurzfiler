@@ -2,6 +2,7 @@
 #
 # - Push a tag such as v2.0.0: the workflow builds the DMG and publishes the release.
 #   The release text comes from docs/release-notes/<tag>.md (or is generated if that file is missing).
+# - Or publish a release with a new tag on the Releases page: the workflow adds the text and the DMG to it.
 # - Run the workflow manually (Actions tab > Build and release > Run workflow): it only builds
 #   the DMG and keeps it as a workflow artifact, so you can test it before you tag.
 #
@@ -92,8 +93,15 @@ jobs:
             echo "\`$(cut -d' ' -f1 dist/SHA256SUMS.txt)\`"
           } >> dist/notes.md
           version="${GITHUB_REF_NAME#v}"
-          gh release create "$GITHUB_REF_NAME" \
-            dist/KurzFiler-mac-arm64.dmg dist/SHA256SUMS.txt \
-            --title "KurzFiler for macOS ${version}" \
-            --notes-file dist/notes.md \
-            $([ -f "$notes" ] || echo --generate-notes)
+          title="KurzFiler for macOS ${version}"
+          # The release is already there if somebody made the tag on the Releases page of GitHub.
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "$title" --notes-file dist/notes.md
+            gh release upload "$GITHUB_REF_NAME" dist/KurzFiler-mac-arm64.dmg dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              dist/KurzFiler-mac-arm64.dmg dist/SHA256SUMS.txt \
+              --title "$title" \
+              --notes-file dist/notes.md \
+              $([ -f "$notes" ] || echo --generate-notes)
+          fi
