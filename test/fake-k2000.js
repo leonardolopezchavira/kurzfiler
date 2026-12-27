@@ -50,6 +50,7 @@
       this.objects = new Map();   // "type.id" -> { name, data, ram }
       this.sounds = new Map(); this.dumping = null; // "id.header" -> 16-bit words
       this.badPackets = 0; this.log = []; this.notes = []; this.selected = 1; this.bank = 0;
+      this.ram = new Uint16Array(400000); this.ramAt = 0x400000; this.ramNext = 0x400000 + 5000; this.freeObjects = 700; this.loading = null; this.badAcks = 0; // sample memory
       this.editing = null; this.silent = false; this.refuse = null; this.dropNext = 0; this.damage = false; this.largest = Infinity; this.noBanks = false; this.breakWrites = 0;
     }
     put(type, id, name, data, ram) { this.objects.set(type + '.' + id, { name, data: Uint8Array.from(data), ram: ram !== false }); }
@@ -73,6 +74,7 @@
         for (const b of [...all, [0xf0, 7, 0, 0x78, 13, m[5], m[6], bank, 0xf7]]) setTimeout(() => this.reply(Uint8Array.from(b)), this.delay);
         return;
       }
+      if (m[4] === 18) { this.log.push('MEMORY'); const v3 = v => [v >> 14, v >> 7 & 127, v & 127]; setTimeout(() => this.reply(Uint8Array.from([0xf0, 7, 0, 0x78, 19, ...v3(this.freeObjects), ...v3(this.ramAt + this.ram.length - this.ramNext >> 10), 0xf7])), this.delay); return; }
       const msg = m[4], type = m[5] * 128 + m[6], id = m[7] * 128 + m[8], o = this.get(type, id), n3 = p => m[p] * 16384 + m[p + 1] * 128 + m[p + 2], v3 = v => [v >> 14, v >> 7 & 127, v & 127];
       const head = [m[5], m[6], m[7], m[8]], out = (t, b) => { if (this.dropNext > 0) { this.dropNext--; return; } setTimeout(() => this.reply(Uint8Array.from([0xf0, 7, 0, 0x78, t, ...b, 0xf7])), this.delay); };
       const name = s => [...s].map(c => c.charCodeAt(0)).concat(0);
@@ -99,11 +101,17 @@
         if (!ok) return nak([0, 0, 0], size, 2);
         if (d.length !== n3(9)) throw new Error('size');
         if (this.damage || (this.breakWrites === id && this.breaks-- > 0)) d[4] ^= 1;
-        this.put(type, id, nm, type === 132 ? pack(d) : d); return out(2, [...head, 0, 0, 0, ...size]);
+        // Only a program, or the sample that a dump just made, may be written over. The rest must go to free numbers.
+        if (type !== 132 && o && !(type === 134 && o.name === 'New Sample')) throw new Error('WRITE over ' + type + ' ' + id);
+        if (type === 113 && (id < 200 || id % 100 > 9)) return nak([0, 0, 0], size, 3);
+        if (type === 134) for (let i = 0; i <= (d[2] << 8 | d[3]); i++) if (d[13 + 32 * i] & 0x40) throw new Error('a sample in memory with the flag of a file');
+        this.put(type, id, nm, type === 132 ? pack(d) : type === 133 && d[3] === 0x17 ? (() => { throw new Error('expanded keymap: the simulator cannot pack it'); })() : d); return out(2, [...head, 0, 0, 0, ...size]);
       }
       throw new Error('message ' + msg + ' must not be sent');
     }
-    /** the sending half of the MIDI Sample Dump Standard, as in OS 3.87. Anything that would load a sample is an error. */
+    /** the words that a header of a RAM sample plays */
+    wave(id, index) { const o = this.get(134, id), v = new DataView(o.data.buffer), at = 12 + 32 * index; return this.ram.slice(v.getInt32(at + 8) - this.ramAt, v.getInt32(at + 20) - this.ramAt + 1); }
+    /** the MIDI Sample Dump Standard, as in OS 3.87. A dump to a number that is in use is an error, because it would replace the sample. */
     sampleDump(m) {
       if (this.silent) return;
       const send = b => { if (this.dropNext > 0) { this.dropNext--; return; } setTimeout(() => this.reply(Uint8Array.from(b)), this.delay); }, low = (v, n) => Array.from({ length: n }, (_, i) => v >> 7 * i & 127);
@@ -113,14 +121,35 @@
         let sum = b.reduce((x, y) => x ^ y, 0); if (this.badPackets > 0) { this.badPackets--; sum ^= 1; }
         send([0xf0, ...b, sum, 0xf7]);
       };
+      const answer = (type, n) => send([0xf0, 0x7e, 0, type, n, 0xf7]);
+      if (m[3] === 1) {
+        const n = p => m[p] | m[p + 1] << 7 | m[p + 2] << 14, id = ((m[4] | m[5] << 7) & 1023) + 1, frames = n(10); this.log.push('SAMPLE to ' + id + ', ' + frames);
+        if (m.length !== 21 || id < 200 || this.get(134, id)) throw new Error('sample dump to ' + id);
+        const b = Uint8Array.from([0, 1, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 60, 0x30, 0, 0, 0x17, 0x70, 0, 0, ...Array(16).fill(0), 0, 8, 0, 18, 0, 0, 0, 0, ...Array(2).fill([255, 255, 0, 1, 0, 0, 0, 0, 0xf9, 0xc0, 0, 0]).flat()]), v = new DataView(b.buffer);
+        this.put(134, id, 'New Sample', b); // OS 3.87 makes the sample before it looks at the free memory
+        if (m[6] !== 16 || this.ramNext + frames > this.ramAt + this.ram.length) return answer(0x7d, 0);
+        v.setInt32(20, this.ramNext); v.setInt32(24, this.ramNext); v.setInt32(28, this.ramNext + frames - 1); v.setInt32(32, this.ramNext + frames - 1); v.setInt32(40, n(7)); this.put(134, id, 'New Sample', b);
+        this.loading = { id, base: this.ramNext, frames, next: 0, at: 0, last: -1, lastAt: 0 }; this.ramNext += frames;
+        return answer(0x7f, 0);
+      }
+      if (m[3] === 2) {
+        const l = this.loading, n = m[4]; if (!l) return; if (m.length !== 127) throw new Error('length of a packet');
+        if (this.badAcks > 0) { this.badAcks--; return answer(0x7e, n); }
+        if (n !== l.next && n !== l.last) return answer(0x7e, n);
+        if (m.slice(1, 125).reduce((x, b) => x ^ b, 0) !== m[125]) this.get(134, l.id).name = 'New Sample!';
+        let at = n === l.next ? l.at : l.lastAt; const from = at;
+        for (let i = 0; i < 40 && at < l.frames; i++, at++) this.ram[l.base - this.ramAt + at] = ((m[5 + 3 * i] << 9 | m[6 + 3 * i] << 2 | m[7 + 3 * i] >> 5) + 0x8000) & 0xffff;
+        if (n === l.next) { l.last = n; l.lastAt = from; l.at = at; l.next = n + 1 & 127; }
+        return answer(0x7f, n);
+      }
       if (m[3] === 3) {
-        const v = m[4] | m[5] << 7, id = (v & 1023) + 1 + ((v & 1023) + 1 < 200 ? 200 : 0), index = v >> 10, o = this.get(134, id), words = this.sounds.get(id + '.' + index); this.log.push('SAMPLE ' + id + ' ' + index);
+        const v = m[4] | m[5] << 7, id = (v & 1023) + 1 + ((v & 1023) + 1 < 200 ? 200 : 0), index = v >> 10, o = this.get(134, id), words = this.sounds.get(id + '.' + index) || (o && o.data.length > 12 + 32 * index + 31 && (() => { const w = this.wave(id, index); return w.length ? w : null; })()); this.log.push('SAMPLE ' + id + ' ' + index);
         if (!o || !words || (o.data[13 + 32 * index] & 0x30) !== 0x30) return;
         this.dumping = { words, at: -1 }; const h = o.data.slice(12 + 32 * index), period = h[28] << 24 | h[29] << 16 | h[30] << 8 | h[31];
         return send([0xf0, 0x7e, 0, 1, m[4], m[5], 16, ...low(period, 3), ...low(words.length, 3), 0, 0, 0, 0, 0, 0, 0x7f, 0xf7]);
       }
       const d = this.dumping;
-      if (m[3] === 0x7d) { this.log.push('SAMPLE cancel'); this.dumping = null; return; }
+      if (m[3] === 0x7d) { this.log.push('SAMPLE cancel'); this.dumping = this.loading = null; return; }
       if (m[3] !== 0x7f && m[3] !== 0x7e) throw new Error('sample dump message ' + m[3] + ' must not be sent');
       if (!d || (d.at >= 0 && m[4] !== (d.at & 127))) return;
       if (m[3] === 0x7e) { if (d.at >= 0) packet(d.at); return; }

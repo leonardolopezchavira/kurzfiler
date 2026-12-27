@@ -156,6 +156,31 @@ const count = (k, w) => k.log.filter(x => x.startsWith(w)).length;
     ok('nothing was written', !f.log.some(l => /^(WRITE|LOAD)/.test(l)));
   }
 
+  // objects of a file to an empty K2000
+  {
+    const O = require('../app/k2-objects.js'), f = new Fake(), c = connect(f), H = K.makeHash, eq = X.same, err = async p => { try { await p; return ''; } catch (e) { return e.message; } };
+    const make = (id, name, counts, stereo) => { const s = new K.KSample(H(id, 38), name); s.flags = stereo ? 1 : 0; counts.forEach((n, j) => { const h = new K.SoundHeader(); h.sampleEnd = n - 1; h.sampleLoopStart = 10 + j; h.altSampleStart = 3; h.samplePeriod = 30000 + j; h.volumeAdjust = j; h.setRootKey(48 + 12 * j); h.data = Uint8Array.from({ length: 2 * n }, (_, i) => i * 7919 + j * 31 >> 3 & 255); s.headers.push(h); }); return K.parseKRZ(K.writeKRZ([s], 'krz')).objects.get(s.hash); };
+    const send = (s, id, fn) => c.sendSample(id, s.name, O.soundOf(s), s.headers[0].samplePeriod, at => O.sampleBody(s, at), fn);
+    const arrived = (s, id) => s.headers.every((h, i) => { const w = f.wave(id, i); return w.length === h.frames && w.every((v, j) => v === (h.data[2 * j] << 8 | h.data[2 * j + 1])); });
+    const m = await c.memory(); ok('the K2000 tells its free memory', m.objects === 700 * 1024 && m.words === (395000 >> 10) * 1024, m);
+    const mono = make(228, 'Lead Wave', [6003]), multi = make(229, 'Strings', [1003, 1003, 517, 517], true); let calls = 0;
+    f.badAcks = 2; ok('a sample arrives, also after refused packets', await send(mono, 228, n => { calls = n; }) === true && arrived(mono, 228) && calls === 6003);
+    const got = f.get(134, 228); ok('with its own name and headers', got.name === 'Lead Wave' && O.sameSample(mono, got.data) && (got.data[13] & 0x50) === 0x10);
+    let lost = 0; ok('a stereo sample with 4 parts arrives, also after lost answers', await send(multi, 300, () => { if (++lost === 5 || lost === 30) f.dropNext = 1; }) && arrived(multi, 300) && O.sameSample(multi, f.get(134, 300).data));
+    ok('two samples are not the same because of their size', !O.sameSample(mono, f.get(134, 300).data) && !O.sameSample(make(1, 'Lead Wave', [6002]), got.data));
+    const before = f.log.length; ok('nothing goes to a number that is in use', /is "Strings"/.test(await err(send(mono, 300))) && /is "Strings"/.test(await err(c.sendObject(134, 300, 'x', [1]))) && !f.log.slice(before).some(l => /^(WRITE|SAMPLE)/.test(l)));
+    ok('a dump to the K2000 can be stopped', await send(mono, 400, () => false) === false && f.log.at(-1) === 'SAMPLE cancel');
+    f.ramNext = 0x400000 + 399000; ok('not enough sample memory is an error', /not enough free memory.*Sample 401 .*Delete it there/.test(await err(send(mono, 401)))); f.ramNext = 0x400000 + 300000;
+    const level = sid => Array.from({ length: 128 }, (_, i) => ({ tuning: i * 7 - 300, vol: 0, sid: sid(i), ss: 1 })), km = new K.KKeymap(H(212, 37), 'Lead KM'); Object.assign(km, { method: 0x13, entrySizeField: 5, maps: [level(i => i < 60 ? 228 : 168), level(() => 229)], velo: [0, 0, 0, 1, 1, 1, 1, 1] });
+    const moved = O.moveKeymap(km, new Map([[229, 300], [228, 228]])); ok('a keymap follows its samples', moved.dependants().map(K.hashID).join() === '168,228,300' && km.dependants().map(K.hashID).join() === '168,228,229');
+    await c.sendObject(133, 212, 'Lead KM', moved.body(), b => O.sameKeymap(moved, b)); ok('and it arrives', eq(f.get(133, 212).data, moved.body()) && O.sameKeymap(moved, f.full(133, 212)) && !O.sameKeymap(km, f.full(133, 212)));
+    const single = new K.KKeymap(H(213, 37), 'One'); Object.assign(single, { method: 1, entrySizeField: 1, sampleId: 229, maps: [level(() => 0)] }); ok('a keymap with one sample follows too', O.moveKeymap(single, new Map([[229, 300]])).sampleId === 300);
+    await c.sendObject(113, 207, 'Hall', Array(44).fill(9)); ok('an effect arrives', eq(f.get(113, 207).data, Array(44).fill(9)));
+    ok('the next free number of a type is found', await c.firstFree(212, 133) === 213 && await c.firstFree(207, 113, id => id % 100 < 10 && id !== 208) === 209);
+    f.refuse = 5; ok('full memory is an error for objects', /memory of the K2000 is full/.test(await err(c.sendObject(113, 208, 'x', [1, 2])))); f.refuse = null;
+    f.damage = true; ok('an object that comes back different is an error', /did not arrive complete/.test(await err(c.sendObject(113, 208, 'x', Array(44).fill(1)))));
+  }
+
   // problems
   const bad = async (setup, text) => { const f = new Fake(); setup(f); const c = connect(f); c.follow(p.name, bytes); const r = await settled(c); return r[0] === 'stopped' && r[1].includes(text) ? null : r; };
   let r = await bad(f => { f.silent = true; }, 'does not answer'); ok('no answer is reported', !r, r);

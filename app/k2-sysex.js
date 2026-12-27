@@ -5,9 +5,10 @@
  *
  * Samples come through the MIDI Sample Dump Standard, which the K2000 also has (chapter 29).
  *
- * Safety: this file can only read objects and samples, and write programs. It has no messages that delete or move
- * objects. Session writes only to a program number that was free, or that still holds the copy it wrote
- * there before. The one exception is saveProgram with an original: the user asked to replace that program.
+ * Safety: this file has no messages that delete or move objects. Session writes only to a number that was free, or
+ * that still holds the copy it wrote there before. The one exception is saveProgram with an original: the user asked
+ * to replace that program. A sample dump to a number that is in use would replace the sample, so sendSample makes
+ * sure that the number is free.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./k2-objects.js'));
@@ -15,8 +16,9 @@
 })(typeof self !== 'undefined' ? self : this, function (O) {
   'use strict';
   const { KEYMAP_HEAD, keymapSize } = O;
-  const MSG = { DUMP: 0, LOAD: 1, DACK: 2, DNAK: 3, DIR: 4, INFO: 5, WRITE: 9, READ: 10, DIRBANK: 12, ENDOFBANK: 13 };
+  const MSG = { DUMP: 0, LOAD: 1, DACK: 2, DNAK: 3, DIR: 4, INFO: 5, WRITE: 9, READ: 10, DIRBANK: 12, ENDOFBANK: 13, MEMORY: 18, MEMORYREPLY: 19 };
   const TYPE = { PROGRAM: 132, KEYMAP: 133, SAMPLE: 134, EFFECT: 113 };
+  const KIND = { 132: 'Program', 133: 'Keymap', 134: 'Sample', 113: 'Effect' };
   const NAK = { EDITED: 1, CHECKSUM: 2, RANGE: 3, NOT_FOUND: 4, FULL: 5 };
 
   // ---------------------------------------------------------------- messages
@@ -44,10 +46,13 @@
     const d = nibbles(data);
     return message(dev, MSG.WRITE, [...object(type, id), ...split(data.length, 3), 0, ...text(name), 0, ...d, checksum(d)]);
   }
+  /** asks for the free memory. The guide does not describe this message; it was found in the code of OS 3.87. */
+  const memory = dev => message(dev, MSG.MEMORY, []);
   /** reads a message from the K2000; null if it is something else */
   function parse(m) {
     if (m.length < 9 || m[0] !== 0xf0 || m[1] !== 0x07 || m[3] !== 0x78 || m[m.length - 1] !== 0xf7) return null;
     if (m[4] === MSG.ENDOFBANK) return { dev: m[2], msg: m[4], type: join(m.slice(5, 7)), bank: m[7] };
+    if (m[4] === MSG.MEMORYREPLY && m.length === 12) return { dev: m[2], msg: m[4], objects: join(m.slice(5, 8)) * 1024, words: join(m.slice(8, 11)) * 1024 };
     if (m.length < 10) return null;
     const r = { dev: m[2], msg: m[4], type: join(m.slice(5, 7)), id: join(m.slice(7, 9)) };
     if (r.msg === MSG.DACK || r.msg === MSG.DNAK) {
@@ -73,15 +78,26 @@
     return r;
   }
   // ---------------------------------------------------------------- MIDI sample dump
-  const SDS = { HEADER: 1, PACKET: 2, REQUEST: 3, CANCEL: 0x7d, NAK: 0x7e, ACK: 0x7f }, PACKET_WORDS = 40;
+  const SDS = { HEADER: 1, PACKET: 2, REQUEST: 3, WAIT: 0x7c, CANCEL: 0x7d, NAK: 0x7e, ACK: 0x7f }, PACKET_WORDS = 40;
   const sds = (dev, type, ...body) => [0xf0, 0x7e, dev, type, ...body, 0xf7];
   const low = a => a.reduceRight((x, b) => x * 128 + b, 0); // these messages have the low part first
   /** The K2000 adds 1 to the number of a request (guide, chapter 29). The 4 bits above it select the header of the sample. */
   const dumpNumber = (id, index) => (id - 1) | index << 10;
+  const lowFirst = (v, n) => Array.from({ length: n }, (_, i) => v >> 7 * i & 127);
+  /** the start of a dump to the K2000. It has no loop here, because the header of the sample is written afterwards. */
+  const dumpHeader = (dev, id, frames, period) => sds(dev, SDS.HEADER, ...lowFirst(id - 1, 2), 16, ...lowFirst(period, 3), ...lowFirst(frames, 3), ...lowFirst(frames - 1, 3), ...lowFirst(frames - 1, 3), 0x7f);
+  /** packet n of a dump; data has 16 bits for each word, high byte first */
+  function dumpPacket(dev, n, data) {
+    const b = [0x7e, dev, SDS.PACKET, n & 127];
+    for (let i = 0, at = 2 * n * PACKET_WORDS; i < PACKET_WORDS; i++, at += 2) { const w = at < data.length ? (data[at] << 8 | data[at + 1]) ^ 0x8000 : 0x8000; b.push(w >> 9, w >> 2 & 127, w << 5 & 127); }
+    return [0xf0, ...b, b.reduce((x, y) => x ^ y, 0), 0xf7];
+  }
+  const MAX_DUMP = 0x1fffff; // words in one dump
   /** reads a sample dump message; null if it is something else */
   function parseDump(m) {
     if (m.length < 6 || m[0] !== 0xf0 || m[1] !== 0x7e || m[m.length - 1] !== 0xf7) return null;
     if (m[3] === SDS.HEADER && m.length === 21) return { sds: SDS.HEADER, number: low(m.slice(4, 6)), bits: m[6], period: low(m.slice(7, 10)), length: low(m.slice(10, 13)) };
+    if (m[3] >= SDS.WAIT && m.length === 6) return { sds: m[3], packet: m[4] };
     if (m[3] !== SDS.PACKET || m.length !== 127) return null;
     const words = new Uint16Array(PACKET_WORDS); // 16 bits, from the top of 3 bytes of 7 bits; 8000h is silence
     for (let i = 0; i < PACKET_WORDS; i++) words[i] = (m[5 + 3 * i] << 9 | m[6 + 3 * i] << 2 | m[7 + 3 * i] >> 5) ^ 0x8000;
@@ -139,6 +155,8 @@
     return at.join(', ');
   }
   const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+  /** the K2000 can add a byte at the end of an object */
+  const startsWith = (back, data) => back.length - data.length <= 1 && back.length >= data.length && data.every((v, i) => v === back[i]);
   /** the first and last changed byte, widened to whole words; null if nothing changed */
   function changedSpan(a, b) {
     let lo = 0, hi = a.length - 1;
@@ -228,26 +246,25 @@
 
     // -------------------------------------------------------------- other objects that are in the K2000
     /** reads a keymap, an effect or the headers of a sample: { id, name, inRam, data }; null if it does not exist. Built-in ones have no data. */
-    loadObject(type, id) {
-      return this._exclusive(async () => {
-        const i = await this._dir(type, id); if (!i.size) return null;
-        const o = { id, name: i.name.trimEnd(), inRam: i.inRam, data: null }; if (!i.inRam) return o;
-        let r = null;
-        for (let n = 0; n < 2 && !(r && r.ok) && !this.stopped; n++) {
-          let size = i.size;
-          if (type === TYPE.KEYMAP) { const head = await this._part(type, id, 0, KEYMAP_HEAD); if (!head || !head.ok) continue; size = keymapSize(head.data); }
-          r = await this._fetch(type, id, size);
-        }
-        if (this.stopped) throw new LiveError('stopped');
-        const kind = type === TYPE.KEYMAP ? 'Keymap ' : type === TYPE.EFFECT ? 'Effect ' : 'Sample ';
-        if (!r || !r.ok) throw new LiveError(kind + id + ' did not arrive complete from the K2000. Try again.');
-        this._log('Read ' + kind.toLowerCase() + id + ' "' + o.name + '", ' + r.data.length + ' bytes');
-        o.data = r.data; return o;
-      });
+    loadObject(type, id) { return this._exclusive(() => this._loadObject(type, id)); }
+    async _loadObject(type, id) {
+      const i = await this._dir(type, id); if (!i.size) return null;
+      const o = { id, name: i.name.trimEnd(), inRam: i.inRam, data: null }; if (!i.inRam) return o;
+      let r = null;
+      for (let n = 0; n < 2 && !(r && r.ok) && !this.stopped; n++) {
+        let size = i.size;
+        if (type === TYPE.KEYMAP) { const head = await this._part(type, id, 0, KEYMAP_HEAD); if (!head || !head.ok) continue; size = keymapSize(head.data); }
+        r = await this._fetch(type, id, size);
+      }
+      if (this.stopped) throw new LiveError('stopped');
+      const kind = KIND[type] + ' ';
+      if (!r || !r.ok) throw new LiveError(kind + id + ' did not arrive complete from the K2000. Try again.');
+      this._log('Read ' + kind.toLowerCase() + id + ' "' + o.name + '", ' + r.data.length + ' bytes');
+      o.data = r.data; return o;
     }
     /**
-     * reads the data of one header of a sample: 16 bits, high byte first, as in a file. progress(frames) is called for
-     * each packet; if it returns false, the dump stops and the result is null.
+     * reads the data of one header of a sample: 16 bits, high byte first, as in a file. progress(frames, data) is
+     * called for each packet; if it returns false, the dump stops and the result is null.
      */
     loadSound(id, index, frames, period, progress) {
       return this._exclusive(async () => {
@@ -272,10 +289,71 @@
           if (!r || !r.ok) { cancel(n); throw new LiveError(name + ' did not arrive complete from the K2000. Try again.'); }
           for (let i = 0, at = n * PACKET_WORDS; i < PACKET_WORDS && at < frames; i++, at++) { data[2 * at] = r.words[i] >> 8; data[2 * at + 1] = r.words[i] & 255; }
           answer = sds(dev, SDS.ACK, n & 127);
-          if (progress && progress(Math.min(frames, (n + 1) * PACKET_WORDS)) === false) { cancel(n); this._log('Sample dump stopped'); return null; }
+          if (progress && progress(Math.min(frames, (n + 1) * PACKET_WORDS), data) === false) { cancel(n); this._log('Sample dump stopped'); return null; }
         }
         this.o.send(answer);
         return data;
+      });
+    }
+
+    // -------------------------------------------------------------- objects that a program needs in the K2000
+    /** the free memory: { objects: bytes, words: 16-bit words of sample memory }, or null if the K2000 does not tell */
+    memory() { return this._exclusive(async () => { const r = await this._ask(memory(this.o.dev), x => x.msg === MSG.MEMORYREPLY); if (this.stopped) throw new LiveError('stopped'); this._log('Free memory: ' + (r ? r.objects + ' bytes, ' + r.words + ' words for samples' : 'no answer')); return r && { objects: r.objects, words: r.words }; }); }
+    async _mustBeFree(type, id) {
+      const here = await this._dir(type, id), there = here.size ? here : (await this._list(type, Math.floor(id / 100))).find(i => i.id === id);
+      if (there) throw new LiveError(KIND[type] + ' ' + id + ' is "' + there.name.trimEnd() + '" in the K2000. Nothing was written there. Try again.');
+    }
+    /** writes an object that is not a program, and reads it back; check(data) compares it. The caller made sure that the number can be used. */
+    async _writeObject(type, id, name, data, check) {
+      const what = KIND[type] + ' ' + id; let r = null;
+      for (let n = 0; n < 3; n++) {
+        r = await this._ask(write(this.o.dev, type, id, name, data), x => (x.msg === MSG.DACK || x.msg === MSG.DNAK) && x.type === type && x.id === id);
+        this._log('WRITE ' + what + ' "' + name + '", ' + data.length + ' bytes: ' + this._answer(r));
+        if (this.stopped) throw new LiveError('stopped');
+        if (!r || r.code !== NAK.CHECKSUM) break;
+      }
+      if (r && r.msg === MSG.DNAK) throw new LiveError(r.code === NAK.FULL ? 'The program memory of the K2000 is full.' : 'The K2000 refused ' + what.toLowerCase() + ' (code ' + r.code + ').');
+      const back = await this._loadObject(type, id), good = !!back && back.inRam && back.name === asciiName(name) && check(back.data);
+      this._log(what + (good ? ' is the same as sent' : ' is NOT the same as sent' + (back && back.data ? ': ' + differences(data, back.data) : '')));
+      if (!good) throw new LiveError(what + ' did not arrive complete in the K2000. Delete it there, and then try again.');
+    }
+    /** writes a keymap or an effect to a free number. data is the form of a file, which is also the form in memory. */
+    sendObject(type, id, name, data, check = back => startsWith(back, data)) {
+      return this._exclusive(async () => { await this._mustBeFree(type, id); await this._writeObject(type, id, name, data, check); });
+    }
+    /**
+     * Sends a sample to a free number. The K2000 makes a sample with one header from a sample dump. All the data goes there
+     * in one dump, and then the real headers replace that one: body(address) makes them. progress(frames) is called for
+     * each packet; if it returns false, the dump stops and the result is false.
+     */
+    sendSample(id, name, sound, period, body, progress) {
+      return this._exclusive(async () => {
+        const dev = this.o.dev, frames = sound.length / 2, answered = r => r.sds === SDS.ACK || r.sds === SDS.NAK || r.sds === SDS.CANCEL;
+        if (frames > MAX_DUMP) throw new LiveError('Sample ' + id + ' is too large for MIDI.');
+        await this._mustBeFree(TYPE.SAMPLE, id);
+        if (!frames) { const b = body(0); await this._writeObject(TYPE.SAMPLE, id, name, b, back => startsWith(back, b)); return true; }
+        const partly = async why => { const i = await this._dir(TYPE.SAMPLE, id); return new LiveError(why + (i.size ? ' Sample ' + id + ' "' + i.name.trimEnd() + '" in the K2000 is not complete. Delete it there.' : '')); };
+        const ask = (bytes, n) => this._ask(bytes, r => {
+          if (r.sds === SDS.WAIT) { this._waiting.restart(); return false; }
+          return answered(r) && (r.sds !== SDS.ACK || r.packet === (n & 127));
+        });
+        const head = await ask(dumpHeader(dev, id, frames, period), 0); if (this.stopped) throw new LiveError('stopped');
+        this._log('Sample dump to ' + id + ', ' + frames + ' words: ' + (!head ? 'no answer' : head.sds === SDS.ACK ? 'accepted' : 'refused'));
+        if (!head) throw await partly('The K2000 did not answer the start of the sample.');
+        if (head.sds !== SDS.ACK) throw await partly('The K2000 has not enough free memory for sample "' + name + '".');
+        for (let n = 0, last = Math.ceil(frames / PACKET_WORDS); n < last; n++) {
+          const bytes = dumpPacket(dev, n, sound); let r = null;
+          for (let i = 0; i < 6 && !(r && r.sds !== SDS.NAK) && !this.stopped; i++) r = await ask(bytes, n); // the K2000 also accepts the last packet a second time
+          if (this.stopped) throw new LiveError('stopped');
+          if (!r || r.sds !== SDS.ACK) { this._log('Sample dump: packet ' + n + ' ' + (r ? 'refused' : 'no answer')); throw await partly('The sample did not arrive complete in the K2000.'); }
+          if (progress && progress(Math.min(frames, (n + 1) * PACKET_WORDS)) === false && n < last - 1) { this.o.send(sds(dev, SDS.CANCEL, n & 127)); this._log('Sample dump stopped'); return false; }
+        }
+        // the K2000 accepts a packet with a wrong checksum, but then it adds "!" to the name
+        const made = await this._loadObject(TYPE.SAMPLE, id), v = made && made.data && made.data.length >= 44 ? new DataView(made.data.buffer, made.data.byteOffset) : null;
+        if (!v || made.name !== 'New Sample' || v.getInt16(2) !== 0 || v.getInt32(32) - v.getInt32(20) !== frames - 1) { this._log('Sample ' + id + ' "' + (made && made.name) + '" is not as expected'); throw await partly('The sample did not arrive complete in the K2000.'); }
+        const b = body(v.getInt32(20));
+        await this._writeObject(TYPE.SAMPLE, id, name, b, back => startsWith(back, b));
+        return true;
       });
     }
 
@@ -313,15 +391,15 @@
       });
     }
     /**
-     * The first free program number from a number to 999, or null. The list of the bank and the number itself must both
-     * say that it is free.
+     * The first free number from a number to 999, or null. The list of the bank and the number itself must both say that
+     * it is free. allowed(id) can leave out numbers that the type does not have.
      */
-    firstFree(from) {
+    firstFree(from, type = TYPE.PROGRAM, allowed = () => true) {
       return this._exclusive(async () => {
         for (let bank = Math.floor(from / 100); bank <= 9; bank++) {
-          const used = new Set((await this._list(TYPE.PROGRAM, bank)).map(i => i.id));
+          const used = new Set((await this._list(type, bank)).map(i => i.id));
           for (let id = Math.max(from, bank * 100); id < bank * 100 + 100; id++)
-            if (!used.has(id) && !(await this._dir(TYPE.PROGRAM, id)).size) return id;
+            if (allowed(id) && !used.has(id) && !(await this._dir(type, id)).size) return id;
         }
         return null;
       });
@@ -498,5 +576,5 @@
     }
   }
 
-  return { MSG, TYPE, NAK, FIRST_SLOT, LAST_SLOT, LiveError, asciiName, dir, dirBank, readObject, dump, load, write, parse, selectProgram, parseDump, dumpSeconds, programBytes, fileSegments, changedSpan, same, Session };
+  return { MSG, TYPE, NAK, FIRST_SLOT, LAST_SLOT, LiveError, asciiName, dir, dirBank, readObject, dump, load, write, parse, selectProgram, parseDump, dumpSeconds, MAX_DUMP, programBytes, fileSegments, changedSpan, same, Session };
 });

@@ -1,5 +1,5 @@
 /*
- * KurzFiler for macOS — makes objects for a .KRZ file from the bytes that a K2000 sends through MIDI.
+ * KurzFiler for macOS — makes objects for a .KRZ file from the bytes that a K2000 sends through MIDI, and the reverse.
  * No dependencies except krz-core; works in Node and in the browser. GPL v3 or later.
  *
  * Read from the code of OS 3.87: only programs and keymaps have another form over MIDI than in a file.
@@ -66,5 +66,51 @@
     for (const { index } of part.sounds) part.sample.headers[index].data = from.headers[index].data;
     return true;
   }
-  return { KEYMAP_HEAD, keymapSize, keymap, effect, sample, takeSound };
+
+  // ---------------------------------------------------------------- from a file to the K2000
+  /** a copy of a keymap with other sample numbers. places: id in the file -> id in the K2000 */
+  function moveKeymap(k, places) {
+    const c = k.clone(), to = sid => places.has(sid & 1023) ? sid & ~1023 | places.get(sid & 1023) : sid;
+    if (!k.dependants().some(h => to(K.hashID(h)) !== K.hashID(h))) return c;
+    c.raw = null; c.sampleId = to(c.sampleId);
+    for (const e of c.maps.flat()) e.sid = to(e.sid);
+    return c;
+  }
+  /** what a keymap has for each velocity level and each key, whatever its form is */
+  const keys = k => k.velo.map(v => Array.from({ length: 128 }, (_, i) => {
+    const c = 100 * i, e = k.maps[v][Math.min(k.entriesPerVel, c < k.basePitch ? 0 : Math.trunc(c / k.centsPerEntry))];
+    return [((k.method & 0x18) === 0x18 ? e.tuning - c : e.tuning) & 0xffff, e.vol, k.method & 2 ? e.sid : k.sampleId, e.ss].join();
+  }).join(';')).join('|');
+  /** Map: sample id in the file -> sample id in the keymap that the K2000 sent, at the same keys */
+  function samePlaces(k, data) {
+    const out = new Map(); let other; try { other = keys(K.KKeymap.parse(k.hash, k.name, data)).split(/[;|]/); } catch (e) { return out; }
+    keys(k).split(/[;|]/).forEach((e, i) => { const sid = +e.split(',')[2] & 1023; if (!out.has(sid) && other[i]) out.set(sid, +other[i].split(',')[2] & 1023); });
+    return out;
+  }
+  /** true if the bytes that the K2000 sent are the same keymap */
+  const sameKeymap = (k, data) => data.length >= KEYMAP_HEAD && data.length === keymapSize(data) && keys(K.KKeymap.parse(k.hash, k.name, data)) === keys(k);
+
+  /** true if the file has all the data that this sample needs from the sample memory */
+  const hasSound = s => s.headers.length > 0 && s.headers.every(h => h.needsLoad ? !!h.data && h.data.length === 2 * h.frames : !(h.flags & IN_RAM));
+  const framesOf = s => s.headers.reduce((n, h) => n + (h.needsLoad ? h.frames : 0), 0);
+  /** the data of all headers, one after the other: 16 bits, high byte first */
+  function soundOf(s) {
+    const out = new Uint8Array(2 * framesOf(s)); let at = 0;
+    for (const h of s.headers) if (h.needsLoad) { out.set(h.data, at); at += h.data.length; }
+    return out;
+  }
+  /** the headers of a sample as they are in memory, when the data of soundOf starts at an address */
+  function sampleBody(s, start) {
+    const offsets = []; let at = start;
+    for (const h of s.headers) { offsets.push(at); if (h.needsLoad) at += h.frames; }
+    const b = s.clone().bodyWith(offsets);
+    s.headers.forEach((h, i) => { if (h.needsLoad) b[13 + 32 * i] = b[13 + 32 * i] & ~LOAD_DATA | IN_RAM; });
+    return b;
+  }
+  /** true if the headers that the K2000 sent are those of this sample, at any address */
+  function sameSample(s, data) {
+    const plain = x => x.clone().bodyWith(x.headers.map(() => 0));
+    try { const a = plain(s), b = plain(sample(s.hash, s.name, data).sample); return a.length === b.length && a.every((v, i) => v === b[i]); } catch (e) { return false; }
+  }
+  return { KEYMAP_HEAD, keymapSize, keymap, effect, sample, takeSound, moveKeymap, samePlaces, sameKeymap, hasSound, framesOf, soundOf, sampleBody, sameSample };
 });
