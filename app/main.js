@@ -65,7 +65,7 @@ function buildMenu() {
         cmd('Revert to Saved', 'revert'), { type: 'separator' },
         cmd('Import…', 'import', 'CmdOrCtrl+I'), cmd('Remap IDs…', 'remap'), { type: 'separator' },
         { role: 'close', label: 'Close Window' },
-        cmd('Save', 'save', 'CmdOrCtrl+S'), cmd('Save As…', 'saveAs', 'Shift+CmdOrCtrl+S'), cmd('Save Selected…', 'saveSelected', 'Alt+CmdOrCtrl+S'),
+        cmd('Save', 'save', 'CmdOrCtrl+S'), cmd('Save As…', 'saveAs', 'Shift+CmdOrCtrl+S'), cmd('Save to K2000…', 'saveToSynth'), cmd('Save Selected…', 'saveSelected', 'Alt+CmdOrCtrl+S'),
         cmd('Export Samples as WAV…', 'exportWav', 'CmdOrCtrl+E'), { type: 'separator' },
         cmd('File Information', 'fileInfo', 'CmdOrCtrl+J')
       ]
@@ -87,7 +87,7 @@ function buildMenu() {
         cmd('Compact Keymap', 'compact'), cmd('New Velocity Split Keymap…', 'velosplit'),
         { type: 'separator' }, { label: 'Program', enabled: false },
         cmd('Edit Program', 'editProgram', 'CmdOrCtrl+P'), cmd('New Program', 'newProgram', 'Shift+CmdOrCtrl+N'), cmd('Duplicate Program', 'duplicateProgram'),
-        cmd('Hear on K2000', 'live', 'CmdOrCtrl+L'), cmd('Save to K2000…', 'saveToSynth'), cmd('MIDI Settings…', 'midiSettings'),
+        cmd('Hear on K2000', 'live', 'CmdOrCtrl+L'), cmd('MIDI Settings…', 'midiSettings'),
         cmd('New Drumset…', 'newDrumset'), cmd('New Instrument…', 'newInstrument')
       ]
     },

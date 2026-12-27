@@ -107,6 +107,9 @@ const count = (k, w) => k.log.filter(x => x.startsWith(w)).length;
     const edited = X.programBytes(P.set(q, 0, field('pitch', 'fine'), 33)), fails = async p => { try { await p; return null; } catch (e) { return e.message; } }, at = id => f.get(132, id) && f.full(132, id);
     await c.saveProgram(await c.firstFree(304), 'Drums 2', edited); ok('it can be saved to a free number', X.same(at(305), edited) && X.same(at(304), B) && f.get(132, 305).name === 'Drums 2' && !f.get(132, 999));
     ok('a number that is in use is refused', /is "Lead"/.test(await fails(c.saveProgram(200, 'x', edited))) && f.get(132, 200).name === 'Lead');
+    c = connect(f); { const real = f.receive.bind(f); // a K2000 that wrongly says that 304 does not exist
+      f.receive = b => b[4] === 4 && b[7] * 128 + b[8] === 304 ? f.reply(Uint8Array.from([0xf0, 7, 0, 0x78, 5, 1, 4, 2, 48, 0, 0, 0, 0, 0, 0xf7])) : real(b);
+      ok('a number is free only if the list of the bank says so too', await c.firstFree(304) === 306 && /is "Drums"/.test(await fails(c.saveProgram(304, 'x', edited))) && X.same(at(304), B)); f.receive = real; }
     f.breakWrites = 304; f.breaks = 1; let m = await fails(c.saveProgram(304, 'Drums', edited, r));
     ok('if a replacement goes wrong, the original comes back', /original version again/.test(m) && X.same(at(304), B) && X.same(at(999), edited), m);
     f.breaks = 9; m = await fails(c.saveProgram(304, 'Drums', edited, r)); ok('and the user is told if that is not possible', /may be incomplete/.test(m) && /program 999/.test(m), m); f.breakWrites = 0; f.put(132, 304, 'Drums', B);

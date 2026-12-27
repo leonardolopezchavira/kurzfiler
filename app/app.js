@@ -390,10 +390,11 @@
     },
     sync: () => syncCommands(),
     async saveFile(p) {
-      const path = await host.save((p.name.trim() || 'Program').replace(/[\/\\:]/g, '-') + '.krz', 'krz'); if (!path) return;
+      const path = await host.save((p.name.trim() || 'Program').replace(/[\/\\:]/g, '-') + '.krz', 'krz'); if (!path) return false;
       if (state.objects.size === 1) return writeDoc(path, 'krz');
-      try { if (await host.write(path, K.writeKRZ([p], 'krz'))) toast('Saved ' + baseName(path)); }
+      try { if (await host.write(path, K.writeKRZ([p], 'krz'))) { toast('Saved ' + baseName(path)); return true; } }
       catch (e) { alertBox('Could not save', `<p>${esc(e.message)}</p>`); }
+      return false;
     },
     /** nothing is lost any more if the K2000 has every program of a document that came from it */
     savedToSynth() { if (!state.path && objList().every(o => o instanceof K.KProgram && live.isInSynth(o))) state.saved = state.objects; update(); }
@@ -444,7 +445,7 @@
     const r = await dialog('Save changes?', `<p>Do you want to save the changes you made to <b>${esc(name)}</b> before ${verb}?</p><p class="hint">Your changes will be lost if you don't save them.</p>`,
       [{ label: "Don't Save", value: 'discard', left: true }, { label: 'Cancel', cancel: true }, { label: 'Save', value: 'save', primary: true }]);
     if (!r) return false;
-    if (r === 'save') return await doSave();
+    if (r === 'save') return await doSave(true);
     return true;
   }
   function formatForName(n) { const e = extOf(n); return e === 'krz' ? 'krz' : e === 'k25' ? 'k25' : e === 'k26' ? 'k26' : 'raw'; }
@@ -498,9 +499,20 @@
     }
     if (errors.length) toast(errors.join('  •  '), true);
   }
-  async function doSave() {
+  /** programs from the K2000 go back there, or where the user wants; other documents are files */
+  async function doSave(all) {
+    if (live.fromSynth() && objList().every(o => o instanceof K.KProgram)) return saveSynthPrograms(all);
     if (!state.path) return doSaveAs();
     return writeDoc(state.path, state.format);
+  }
+  /** saves the program of the editor, or each program that the K2000 does not have in this version */
+  async function saveSynthPrograms(all) {
+    if (editor.isOpen() && !all) return live.saveToSynth();
+    const list = objList().filter(o => !live.isInSynth(o)), now = state.objects;
+    if (!list.length) { toast('The K2000 already has ' + (objList().length === 1 ? 'this program.' : 'these programs.')); return true; }
+    for (const p of list) if (!await live.saveToSynth(p)) return false;
+    if (state.objects === now) { state.saved = now; update(); }
+    return true;
   }
   async function writeDoc(path, fmt) {
     try {
@@ -553,7 +565,7 @@
         state.sel.clear(); update();
       }
     },
-    save: { enabled: () => state.objects.size > 0 || dirty(), run: doSave },
+    save: { enabled: () => state.objects.size > 0 || dirty(), run: () => doSave() },
     saveAs: { enabled: () => state.objects.size > 0, run: doSaveAs },
     saveSelected: {
       enabled: () => state.sel.size > 0, run: async () => {
@@ -773,7 +785,7 @@
     help: {
       enabled: () => true, run: () => alertBox('KurzFiler Help', `<dl class="stat" style="grid-template-columns:auto 1fr">
         <dt>Open</dt><dd style="text-align:left">Open a .krz, .k25 or .k26 file. Choose several to join them into one.</dd>
-        <dt>Open from K2000</dt><dd style="text-align:left">Shows the programs in 200 to 999 of your K2000. Choose one to edit it. Save to K2000 puts it back.</dd>
+        <dt>Open from K2000</dt><dd style="text-align:left">Shows the programs in 200 to 999 of your K2000. Choose one to edit it. Save puts it back, or saves it to a new number or a file.</dd>
         <dt>Import</dt><dd style="text-align:left">Add WAV, AIFF or IFF audio as samples, or add the objects of other Kurzweil files. Numbering follows the Fill Mode.</dd>
         <dt>Edit Program</dt><dd style="text-align:left">Double-click a K2000 program. Drag a slider, or type a value and press Return. The arrow keys change a value step by step, with Shift by 10. Press Escape to go back.</dd>
         <dt>New Program</dt><dd style="text-align:left">Makes a program with one layer that plays keymap 1, and opens it.</dd>
@@ -878,9 +890,9 @@
 
   // ------------------------------------------------------------------ fallback HTML menu (browser only)
   const MENU = [
-    ['File', [['new', 'New', '⌘N'], ['open', 'Open…', '⌘O'], ['openFromSynth', 'Open from K2000…', '⇧⌘O'], ['revert', 'Revert'], ['import', 'Import…', '⌘I'], '-', ['remap', 'Remap IDs…'], '-', ['save', 'Save', '⌘S'], ['saveAs', 'Save As…', '⇧⌘S'], ['saveSelected', 'Save Selected…'], ['exportWav', 'Export Samples as WAV…', '⌘E'], '-', ['fileInfo', 'File Information', '⌘J']]],
+    ['File', [['new', 'New', '⌘N'], ['open', 'Open…', '⌘O'], ['openFromSynth', 'Open from K2000…', '⇧⌘O'], ['revert', 'Revert'], ['import', 'Import…', '⌘I'], '-', ['remap', 'Remap IDs…'], '-', ['save', 'Save', '⌘S'], ['saveAs', 'Save As…', '⇧⌘S'], ['saveToSynth', 'Save to K2000…'], ['saveSelected', 'Save Selected…'], ['exportWav', 'Export Samples as WAV…', '⌘E'], '-', ['fileInfo', 'File Information', '⌘J']]],
     ['Edit', [['undo', 'Undo', '⌘Z'], ['redo', 'Redo', '⇧⌘Z'], '-', ['delete', 'Delete', '⌫'], '-', ['selectAll', 'Select All', '⌘A'], ['deselect', 'Deselect', '⌘D'], ['selectDependants', 'Select Dependants', '⌘↓'], ['selectUsers', 'Select Users', '⌘↑']]],
-    ['Object', [['rename', 'Rename', '↩'], '-', 'Sample', ['setRoot', 'Set Root Key…', '⌘R'], ['guessRoot', 'Guess Root from Name'], ['altStart', 'AltStart to SampleEnd'], ['play', 'Play Sample', 'Space'], '-', 'Keymap', ['compact', 'Compact Keymap'], ['velosplit', 'New Velocity Split Keymap…'], '-', 'Program', ['editProgram', 'Edit Program', '⌘P'], ['newProgram', 'New Program', '⇧⌘N'], ['duplicateProgram', 'Duplicate Program'], ['live', 'Hear on K2000', '⌘L'], ['saveToSynth', 'Save to K2000…'], ['midiSettings', 'MIDI Settings…'], ['newDrumset', 'New Drumset…'], ['newInstrument', 'New Instrument…']]],
+    ['Object', [['rename', 'Rename', '↩'], '-', 'Sample', ['setRoot', 'Set Root Key…', '⌘R'], ['guessRoot', 'Guess Root from Name'], ['altStart', 'AltStart to SampleEnd'], ['play', 'Play Sample', 'Space'], '-', 'Keymap', ['compact', 'Compact Keymap'], ['velosplit', 'New Velocity Split Keymap…'], '-', 'Program', ['editProgram', 'Edit Program', '⌘P'], ['newProgram', 'New Program', '⇧⌘N'], ['duplicateProgram', 'Duplicate Program'], ['live', 'Hear on K2000', '⌘L'], ['midiSettings', 'MIDI Settings…'], ['newDrumset', 'New Drumset…'], ['newInstrument', 'New Instrument…']]],
     ['Options', [['fillMode', 'Fill Mode…']]],
     ['Help', [['help', 'KurzFiler Help'], ['about', 'About KurzFiler']]]
   ];

@@ -204,22 +204,21 @@
 
     // -------------------------------------------------------------- programs that are in the K2000
     /** the objects of one bank: [{ id, name, size, inRam }] in the order of their numbers */
-    list(type, bank) {
-      return this._exclusive(async () => {
-        const found = new Map();
-        const add = r => { if (r.size) found.set(r.id, { id: r.id, name: r.name.trimEnd(), size: r.size, inRam: r.inRam }); };
-        if (!this.noBanks) {
-          const end = await this._ask(dirBank(this.o.dev, type, bank), r => {
-            if (r.msg === MSG.INFO && r.type === type && Math.floor(r.id / 100) === bank) { add(r); this._waiting.restart(); }
-            return r.msg === MSG.ENDOFBANK && r.type === type && r.bank === bank;
-          });
-          if (this.stopped) throw new LiveError('stopped');
-          this._log('DIRBANK ' + bank + ': ' + found.size + ' objects' + (end ? '' : ', but no end. Asking for each number.'));
-          if (!end) this.noBanks = true;
-        }
-        if (this.noBanks) { found.clear(); for (let id = bank * 100; id < bank * 100 + 100; id++) if (id) add(await this._dir(type, id)); }
-        return [...found.values()].sort((a, b) => a.id - b.id);
-      });
+    list(type, bank) { return this._exclusive(() => this._list(type, bank)); }
+    async _list(type, bank) {
+      const found = new Map();
+      const add = r => { if (r.size) found.set(r.id, { id: r.id, name: r.name.trimEnd(), size: r.size, inRam: r.inRam }); };
+      if (!this.noBanks) {
+        const end = await this._ask(dirBank(this.o.dev, type, bank), r => {
+          if (r.msg === MSG.INFO && r.type === type && Math.floor(r.id / 100) === bank) { add(r); this._waiting.restart(); }
+          return r.msg === MSG.ENDOFBANK && r.type === type && r.bank === bank;
+        });
+        if (this.stopped) throw new LiveError('stopped');
+        this._log('DIRBANK ' + bank + ': ' + found.size + ' objects' + (end ? '' : ', but no end. Asking for each number.'));
+        if (!end) this.noBanks = true;
+      }
+      if (this.noBanks) { found.clear(); for (let id = bank * 100; id < bank * 100 + 100; id++) if (id) add(await this._dir(type, id)); }
+      return [...found.values()].sort((a, b) => a.id - b.id);
     }
     /** reads a program: { id, name, inRam, data, segs } */
     loadProgram(id) {
@@ -236,9 +235,19 @@
         return { id, name: i.name.trimEnd(), inRam: i.inRam, data: r.data, segs };
       });
     }
-    /** the first free program number from a number to 999, or null */
+    /**
+     * The first free program number from a number to 999, or null. The list of the bank and the number itself must both
+     * say that it is free.
+     */
     firstFree(from) {
-      return this._exclusive(async () => { for (let id = from; id <= 999; id++) if (!(await this._dir(TYPE.PROGRAM, id)).size) return id; return null; });
+      return this._exclusive(async () => {
+        for (let bank = Math.floor(from / 100); bank <= 9; bank++) {
+          const used = new Set((await this._list(TYPE.PROGRAM, bank)).map(i => i.id));
+          for (let id = Math.max(from, bank * 100); id < bank * 100 + 100; id++)
+            if (!used.has(id) && !(await this._dir(TYPE.PROGRAM, id)).size) return id;
+        }
+        return null;
+      });
     }
     /**
      * Saves a program under a number that is free. With an original { id, name, data }, it replaces that program,
@@ -249,7 +258,9 @@
       return this._exclusive(async () => {
         const w = { name: asciiName(name) || 'KurzFiler', data }, here = await this._dir(TYPE.PROGRAM, id);
         if (!original) {
-          if (here.size) throw new LiveError('Program ' + id + ' is "' + here.name.trimEnd() + '" in the K2000. Choose a number that is free.');
+          const there = here.size ? here : (await this._list(TYPE.PROGRAM, Math.floor(id / 100))).find(i => i.id === id);
+          this._log('Program ' + id + (there ? ' is in use: "' + there.name.trimEnd() + '"' : ' is free'));
+          if (there) throw new LiveError('Program ' + id + ' is "' + there.name.trimEnd() + '" in the K2000. Nothing was saved. Choose a number that is free.');
         } else {
           const now = here.size && here.inRam && here.name.trimEnd() === original.name ? await this._program(id, here) : null;
           if (this.stopped) throw new LiveError('stopped');

@@ -47,8 +47,11 @@ const ok = (name, cond, info) => { console.log((cond ? '  ok   ' : '  FAIL ') + 
   await fine(21); await page.click('#lv-main'); await page.click(primary); await page.waitForSelector('#livebar[data-state=ready]');
   await fine(22); await page.waitForTimeout(300);
   const live = await bytes(999); ok('edits are heard in a copy, and the original stays', live && !same(live, original) && same(await bytes(304), original) && !(await page.isVisible('#lv-why')));
-  await page.click('#lv-save'); await page.waitForSelector('input[name=ks-to]'); await shot('synth-2-save');
+  await page.click('.toolbar [data-cmd=save]'); await page.waitForSelector('input[name=ks-to]'); await shot('synth-2-save');
   ok('a new number is the first choice', await page.isChecked('input[value=new]') && await page.inputValue('#ks-id') === '306' && await page.locator('input[name=ks-to]').count() === 3);
+  await page.fill('#ks-id', '304'); await page.waitForSelector('#ks-free.ks-error'); ok('the number of the original cannot be chosen as a new one', (await page.textContent('#ks-free')).includes('in use') && await page.isDisabled(primary));
+  await page.fill('#ks-id', '702'); await page.waitForFunction(() => document.querySelector('#ks-free').textContent.includes('702 is in use')); ok('nor any other number in use', await page.isDisabled(primary)); await shot('synth-2-used');
+  await page.check('input[value=file]'); await page.waitForTimeout(60); ok('the other choices stay possible', await page.isEnabled(primary)); await page.fill('#ks-id', '306'); await page.waitForFunction(() => document.querySelector('#ks-free').textContent === 'Program 306 is free.');
   await page.click(primary); await saved(306);
   ok('it is saved to the new number', same(await bytes(306), live) && same(await bytes(304), original) && await page.isVisible('#livebar[data-state=ready]'));
   ok('and there is nothing left to save', await page.evaluate(() => kf.state.objects === kf.state.saved));
@@ -75,6 +78,25 @@ const ok = (name, cond, info) => { console.log((cond ? '  ok   ' : '  FAIL ') + 
   await page.click('[data-cmd=closeEditor]'); await page.dblclick('#rows tr:nth-child(2) td.name'); await page.click('#lv-save'); await page.waitForSelector('input[name=ks-to]');
   ok('a built-in program cannot be replaced', await page.locator('input[value=replace]').count() === 0); await page.click('#dlg-buttons button:has-text("Cancel")');
 
+  // Save in the list, and before closing
+  const dirty = () => page.evaluate(() => kf.state.objects !== kf.state.saved), edit = async (row, v) => { await page.dblclick(`#rows tr:nth-child(${row}) td.name`); await fine(v); await page.click('[data-cmd=closeEditor]'); };
+  await page.evaluate(() => { k2000.get(132, 305).name = 'Drum Kit'; }); await page.click('[data-cmd=closeEditor]'); await edit(1, 5); await edit(2, 6); await page.keyboard.press('Control+s');
+  await page.waitForSelector('#ks-id'); const first = await page.textContent('#dlg-body b'); await page.fill('#ks-id', '410'); await page.click(primary); await saved(410);
+  await page.waitForSelector('#ks-id'); const second = await page.textContent('#dlg-body b'); await page.fill('#ks-id', '411'); await page.click(primary); await saved(411);
+  await page.waitForFunction(() => kf.state.objects === kf.state.saved);
+  ok('Save in the list asks for each changed program', first === 'Drum Kit' && second === 'Rom Horn' && !!(await bytes(410)) && !!(await bytes(411)));
+  await page.keyboard.press('Control+s'); await page.waitForTimeout(100); ok('and for none if nothing changed', !(await page.isVisible('#dlg')));
+  await edit(2, 7); await page.click('.toolbar [data-cmd=new]'); await page.click('#dlg-buttons button:has-text("Save")>>nth=1'); await page.waitForSelector('#ks-id'); await page.click('#dlg-buttons button:has-text("Cancel")'); await page.waitForTimeout(150);
+  ok('Cancel there keeps the document', await dirty() && await page.evaluate(() => kf.state.objects.size) === 2);
+  await page.evaluate(() => { k2000.refuse = 5; }); await page.keyboard.press('Control+s'); await page.waitForSelector('#ks-id'); await page.click(primary); await page.waitForSelector('#dlg-buttons button:has-text(".KRZ")');
+  const [d2] = await Promise.all([page.waitForEvent('download'), page.click('#dlg-buttons button:has-text(".KRZ")')]); ok('a failed save can go to a file instead', d2.suggestedFilename() === 'Rom Horn.krz');
+  await page.evaluate(() => { k2000.refuse = null; }); await page.waitForTimeout(100); await page.dblclick('#rows tr:nth-child(1) td.name');
+
+  // the program was deleted on the K2000 after it was read
+  await page.evaluate(() => k2000.objects.delete('132.305')); await page.waitForTimeout(50);
+  await page.evaluate(() => { for (const n of [410]) k2000.objects.delete('132.' + n); }); await page.click('#lv-save'); await page.waitForSelector('#ks-id');
+  ok('a program that was deleted there is not called unchanged, and cannot be replaced', await page.inputValue('#ks-id') === '410' && (await page.textContent('#dlg-body')).includes('Program 410, where this program was, is not in the K2000 any more') && await page.locator('input[value=replace]').count() === 0, await page.textContent('#dlg-body')); await page.click('#dlg-buttons button:has-text("Cancel")');
+
   // the copy of KurzFiler, opened as a program of its own
   await page.click('[data-cmd=closeEditor]'); await page.click('.toolbar [data-cmd=openFromSynth]'); await listed(); await page.selectOption('#ks-list', '999'); await page.click(primary); await page.waitForSelector('#pe-name');
   const c999 = await bytes(999); await page.click('#lv-main'); await page.waitForSelector('#livebar[data-state=ready]'); await fine(11); await page.waitForTimeout(300);
@@ -84,6 +106,8 @@ const ok = (name, cond, info) => { console.log((cond ? '  ok   ' : '  FAIL ') + 
   // problems
   await page.evaluate(() => { k2000.silent = true; kf.state.saved = kf.state.objects; }); await page.click('.toolbar [data-cmd=openFromSynth]'); await page.waitForTimeout(300); await page.click('#dlg-buttons button:has-text("Cancel")'); await page.waitForTimeout(100);
   ok('Cancel stops the search', await page.isEnabled('.toolbar [data-cmd=openFromSynth]') && await page.evaluate(() => kf.state.objects.size) === 1);
+  await page.click('.toolbar [data-cmd=new]'); await page.click('.empty [data-cmd=newProgram]'); await page.click('.toolbar [data-cmd=save]'); await page.waitForSelector('input[name=fmt]');
+  ok('Save of another document makes a file, as before', (await page.textContent('#dlg-title')) === 'Save As'); await page.click('#dlg-buttons button:has-text("Cancel")'); await page.click('[data-cmd=closeEditor]');
   await page.setViewportSize({ width: 820, height: 520 }); ok('the toolbar fits in the smallest window', await page.evaluate(() => { const t = document.querySelector('.toolbar'); return t.scrollWidth <= t.clientWidth; }), await page.evaluate(() => document.querySelector('.toolbar').scrollWidth)); await shot('synth-4-small');
   ok('no script errors', !errors.length, errors.slice(0, 4));
   await browser.close();

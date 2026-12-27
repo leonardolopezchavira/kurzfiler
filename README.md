@@ -89,13 +89,13 @@ KurzFiler copies the program to a free program number in the K2000. It starts at
 
 ![The list of the programs in a K2000](docs/screenshot-from-k2000.png)
 
-You can edit a program that is in your K2000 but not on your Mac. We tested this function only with a simulated K2000. **Save the memory of your K2000 to a disk before you use it.**
+You can edit a program that is in your K2000 but not on your Mac. This function is new. With a real K2000 (OS 3.87), KurzFiler listed the programs and saved a changed program. We tested the replacement of a program, and large programs, only with a simulated K2000. **Save the memory of your K2000 to a disk before you use it.**
 
 1. Connect MIDI In and MIDI Out of the K2000. Set the K2000 to Program mode.
 2. Click **From K2000**. KurzFiler shows the programs in 200 to 999.
 3. Select a program and click **Open**. To open more than one program, hold Command.
 4. Edit the program. To hear the changes, click **Hear on K2000**.
-5. Click **Save to K2000** below the editor. Then select where to save the program:
+5. Click **Save**, or **Save to K2000** below the editor. Then select where to save the program:
    - **To a new program number**: The original program stays as it is. This is the usual selection.
    - **Replace program**: The new version replaces the original program.
    - **To a .KRZ file on this Mac**: The file contains only the program. The keymaps, samples and effects stay in the K2000.

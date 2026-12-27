@@ -165,25 +165,43 @@
       const r = await answer; gone = true;
       return Array.isArray(r) ? r : null;
     }
-    /** asks where the program of the editor must go, and saves it there */
-    async function saveToSynth() {
-      const p = host.program(); if (!p) return;
+    /** asks where the program of the editor must go, and saves it there; true if it was saved */
+    async function saveToSynth(p) {
+      p = p || host.program(); if (!p) return false;
       const known = origins, origin = known.get(p.hash);
       try {
-        await withSession('Looking for a free program number…', async s => {
+        return !!await withSession('Looking for a free program number…', async s => {
           const list = needs(p), r = await find(list, s), data = X.programBytes(moved(p, r.found)), free = await s.firstFree(Math.max(200, origin ? origin.id : 200)) || await s.firstFree(200);
+          const banks = new Map(), bankOf = b => { if (!banks.has(b)) banks.set(b, s.list(X.TYPE.PROGRAM, b)); return banks.get(b); };
           if (free === null && !origin) throw new Error('The K2000 has no free program number from 200 to 999.');
+          // the program may have been deleted in the K2000 since it was read
+          const gone = !!origin && !(await bankOf(Math.floor(origin.id / 100))).some(i => i.id === origin.id);
           const radio = (v, on, label, note) => `<label class="radio"><input type="radio" name="ks-to" value="${v}" ${on ? 'checked' : ''}><span><b>${label}</b><small>${note}</small></span></label>`;
-          const replace = origin && origin.inRam;
-          const to = await host.dialog('Save to K2000', `<p>Where do you want to save <b>${esc(p.name)}</b>?</p>
-            ${free === null ? '' : radio('new', true, `To a new program number <input class="tf" type="number" id="ks-id" min="200" max="999" value="${free}" aria-label="Program number">`, origin ? `Program ${origin.id} stays as it is.` : 'Your other programs stay as they are.')}
+          const replace = origin && origin.inRam && !gone;
+          const to = await host.dialog(known.size ? 'Save Program' : 'Save to K2000', `<p>Where do you want to save <b>${esc(p.name)}</b>?</p>
+            ${free === null ? '' : radio('new', true, `To a new program number <input class="tf" type="number" id="ks-id" min="200" max="999" value="${free}" aria-label="Program number">`, `<span id="ks-free" role="status">Program ${free} is free.</span> ` + (gone ? `Program ${origin.id}, where this program was, is not in the K2000 any more.` : origin ? `Program ${origin.id} stays as it is.` : 'Your other programs stay as they are.'))}
             ${replace ? radio('replace', free === null, `Replace program ${origin.id} “${esc(origin.name)}”`, 'The version that is in the K2000 now is lost. KurzFiler first sends a test copy to a free number from 999 down, and that copy stays there.') : ''}
-            ${origin ? radio('file', free === null && !replace, 'To a .KRZ file on this Mac', 'The file has only the program. Its keymaps, samples and effects stay in the K2000.') : ''}
+            ${known.size ? radio('file', free === null && !replace, 'To a .KRZ file on this Mac', 'The file has only the program. Its keymaps, samples and effects stay in the K2000.') : ''}
             ${r.problems.length ? `<p class="ks-error">The program can sound wrong in the K2000:</p><ul>${r.problems.map(x => '<li>' + esc(x) + '</li>').join('')}</ul>` : ''}
             <p class="hint">The K2000 keeps programs in its battery memory. Save them to a disk there as a backup.</p>`,
             [{ label: 'Cancel', cancel: true }, { label: 'Save', primary: true, collect: b => { const c = $('input[name=ks-to]:checked', b).value; return { to: c, id: c === 'new' ? +$('#ks-id', b).value : 0 }; } }],
-            b => { const n = $('#ks-id', b); if (n) n.addEventListener('focus', () => { $('input[value=new]', b).checked = true; }); const c = $('input[name=ks-to]:checked', b); if (c) c.focus(); });
-          if (!to) return;
+            (b, d) => {
+              const n = $('#ks-id', b), save = $('#dlg-buttons .primary', d);
+              /** Save is off while the chosen number is not free */
+              const check = async () => {
+                const id = +n.value, isNew = $('input[value=new]', b).checked, t = $('#ks-free', b), valid = Number.isInteger(id) && id >= 200 && id <= 999;
+                let used = null;
+                save.disabled = isNew;
+                if (valid) { t.textContent = `Checking ${id}…`; try { used = (await bankOf(Math.floor(id / 100))).find(i => i.id === id); } catch (e) { return; } }
+                if (!t.isConnected || +n.value !== id) return; // a newer check is on its way
+                t.textContent = !valid ? 'Type a number from 200 to 999.' : used ? `Program ${id} is in use: “${used.name}”. Choose another number.` : `Program ${id} is free.`;
+                t.classList.toggle('ks-error', !valid || !!used);
+                save.disabled = $('input[value=new]', b).checked && (!valid || !!used);
+              };
+              if (n) { n.addEventListener('focus', () => { $('input[value=new]', b).checked = true; }); n.addEventListener('input', check); n.addEventListener('focus', check); for (const x of b.querySelectorAll('input[name=ks-to]')) x.addEventListener('change', check); }
+              const c = $('input[name=ks-to]:checked', b); if (c) c.focus();
+            });
+          if (!to) return false;
           if (to.to === 'file') return host.saveFile(p);
           const id = to.to === 'replace' ? origin.id : to.id;
           if (!(Number.isInteger(id) && id >= 200 && id <= 999)) throw new Error('The program number must be 200 to 999.');
@@ -194,8 +212,12 @@
           if (s !== session) for (const m of X.selectProgram(cfg.channel - 1, id)) out.send(m);
           host.toast('Saved as program ' + id + ' in the K2000');
           host.savedToSynth();
+          return true;
         });
-      } catch (e) { addLog(message(e)); host.dialog('Not saved in the K2000', `<p>${esc(message(e))}</p>`, [{ label: 'OK', primary: true }]); }
+      } catch (e) { addLog(message(e)); 
+        const r = await host.dialog('Not saved in the K2000', `<p>${esc(message(e))}</p>`, [...(known.size ? [{ label: 'Save to a .KRZ File…', value: 'file', left: true }] : []), { label: 'OK', cancel: true, primary: true }]);
+        return r === 'file' ? host.saveFile(p) : false;
+      }
     }
     /** true if the K2000 has this version of the program */
     function isInSynth(p) { const o = origins.get(p.hash); return !!o && o.name === p.name && !P.whyNotEditable(p) && X.same(o.data, X.programBytes(p)); }
@@ -372,6 +394,6 @@
     });
     window.addEventListener('pagehide', () => { if (session) stop(); });
 
-    return { follow, toggle, settings, isOn, render, openFromSynth, saveToSynth, isInSynth, forget, busy: () => !!busy, nameOf: (type, id) => names.get(type + '.' + id), log: () => log.slice() };
+    return { follow, toggle, settings, isOn, render, openFromSynth, saveToSynth, isInSynth, fromSynth: () => origins.size > 0, forget, busy: () => !!busy, nameOf: (type, id) => names.get(type + '.' + id), log: () => log.slice() };
   };
 })();
