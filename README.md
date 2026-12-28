@@ -189,7 +189,7 @@ The editor has these limits:
 - KurzFiler does not send each change to the K2000 while you edit a setup. Save the setup to hear it.
 - KurzFiler cannot edit the setups of the K2500 and the K2600. It keeps them as they are.
 
-This function is new. We used only a simulated K2000 for the tests.
+This function is new. We did a test with a K2000 that has OS 3.87. KurzFiler made a setup, saved it in a file, opened it again and sent it to the K2000. We used only a simulated K2000 for the other tests.
 
 ### Two files side by side
 
