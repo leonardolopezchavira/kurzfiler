@@ -1,0 +1,48 @@
+name: tmp-midi
+on:
+  push:
+    branches: ['claude/project-thread-j26gi3']
+    paths: ['.github/workflows/tmp-midi.yml']
+permissions:
+  contents: read
+jobs:
+  midi:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: virtual MIDI cable
+        shell: pwsh
+        run: |
+          choco install loopmidi -y --no-progress
+          New-Item -Path 'HKCU:\Software\Tobias Erichsen\loopMIDI\Ports' -Force | Out-Null
+          New-ItemProperty -Path 'HKCU:\Software\Tobias Erichsen\loopMIDI\Ports' -Name 'UM-ONE' -Value 1 -PropertyType DWord -Force | Out-Null
+          $exe = Get-ChildItem 'C:\Program Files*\Tobias Erichsen\loopMIDI\loopMIDI.exe' | Select-Object -First 1
+          Start-Process $exe.FullName; Start-Sleep 8
+      - name: test
+        shell: bash
+        run: |
+          curl -sSfL -o e.zip https://github.com/electron/electron/releases/download/v39.2.7/electron-v39.2.7-win32-x64.zip
+          echo "3464537fa4be6b7b073f1c9b694ac2eb1f632d6ec36f6eeac9e00d8a279f188c  e.zip" | sha256sum -c -
+          mkdir el && (cd el && 7z x -y ../e.zip > /dev/null)
+          npm install --no-save --no-package-lock --ignore-scripts --prefix pw playwright@1.63.0 > /dev/null
+          cat > t.js <<'X'
+          const { chromium } = require('playwright'), { spawn } = require('child_process');
+          (async () => {
+            const p = spawn('el/electron.exe', ['--remote-debugging-port=9333', 'app'], { stdio: 'ignore' }); let b;
+            for (let i = 0; i < 100 && !b; i++) { b = await chromium.connectOverCDP('http://127.0.0.1:9333').catch(() => null); await new Promise(r => setTimeout(r, 300)); }
+            const page = b.contexts()[0].pages()[0]; await page.waitForFunction(() => window.kf);
+            console.log(JSON.stringify(await page.evaluate(async () => {
+              const m = await navigator.requestMIDIAccess({ sysex: true }), out = [...m.outputs.values()], inp = [...m.inputs.values()], r = { out: out.map(x => x.name), in: inp.map(x => x.name), tests: [] };
+              const o = out.find(x => /UM-ONE/.test(x.name)), i = inp.find(x => /UM-ONE/.test(x.name)); if (!o || !i) return r;
+              await o.open(); await i.open();
+              for (const n of [8, 200, 2000, 8000, 16000, 40000, 70000]) {
+                const msg = Uint8Array.from({ length: n }, (_, k) => k === 0 ? 0xf0 : k === n - 1 ? 0xf7 : k * 7 % 128);
+                const got = await new Promise(res => { const parts = []; i.onmidimessage = e => { parts.push(e.data); res(parts); }; o.send(msg); setTimeout(() => res(parts), 5000); });
+                r.tests.push([n, got.length, got[0] ? got[0].length : 0, !!got[0] && got[0].length === n && got[0].every((v, k) => v === msg[k])]);
+              }
+              return r;
+            }))); p.kill(); process.exit();
+          })();
+          X
+          NODE_PATH="$(cygpath -w "$PWD/pw/node_modules")" node t.js
