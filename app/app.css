@@ -411,6 +411,7 @@ body.editing .sidebar, body.editing .listpane, body.editing .inspector { display
 .livebar[data-state=stopped] #lv-text, .livebar[data-state=blocked] #lv-text { color: var(--text); }
 #lv-why { color: var(--danger); }
 .livebar #lv-note { width: 46px; flex: none; text-align: center; }
+.lv-target { flex: none; height: 28px; padding: 0 6px; font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
 .lv-repeat { display: flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; flex: none; }
 .lv-repeat input { margin: 0; }
 .lv-check { display: flex; gap: 8px; align-items: flex-start; padding: 8px 0; }

@@ -6,11 +6,15 @@
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const KEY = 'kf-midi';
   const LIKELY = /um-?one/i;      // chosen without a question if it is there
+  const VIRTUAL = /^IAC\b/i;      // connects programs of this Mac; it is not an instrument
+  const EMULATOR = /^K2000 Reborn\b/i; // the MIDI ports that the emulator makes while it is open
+  /** what is different for the real K2000 and the emulator. The settings of the one that is not in use are in cfg.other. */
+  const OWN = { out: null, in: null, channel: 1, dev: 0, reselect: true, accepted: false, saved: null, savedKeymap: null };
 
   /** host: { program(): the program in the editor (or the one that plays the keymap in the keymap editor) or null, keymap(): the keymap in the keymap editor or null,
    *   note(): { lo, hi, velocity } of its selected keys or null, changed(hash): true if the user made or changed this object, original(hash): the object before that, waits(): true while nothing must be sent, objects(): Map, dialog, toast, openPrograms(list), openFile(), saveFile(program, related), savedToSynth(), opened(), sync(), label(): the name of a program from the library that plays, or '', quiet(): true if the user only moves through the library, so that no question must open } */
   window.createLivePanel = function (el, host) {
-    const cfg = { out: null, in: null, channel: 1, dev: 0, reselect: true, note: 'C4', repeat: false, browse: true, accepted: false, saved: null, savedKeymap: null };
+    const cfg = Object.assign({ target: null, other: null, note: 'C4', repeat: false, browse: true }, OWN); // target: 'k2000', 'emulator', or null before the first connection
     try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { }
     const store = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { } };
 
@@ -30,22 +34,49 @@
     const log = [];
     const addLog = t => { log.push(new Date().toLocaleTimeString('en-GB') + '  ' + t); if (log.length > 400) log.shift(); };
     const isOn = () => !!session;
+    const emulated = () => cfg.target === 'emulator', side = () => cfg.target || 'k2000';
+    /** the instrument in the texts that say where something goes */
+    const the = () => emulated() ? 'emulator' : 'K2000';
+    /** changes between the real K2000 and the emulator. Each has its own ports, settings and copies. */
+    function setTarget(target) {
+      const before = side(); cfg.target = target;
+      if (target !== before) {
+        const mine = {}; for (const k in OWN) mine[k] = cfg[k];
+        Object.assign(cfg, OWN, cfg.other); cfg.other = mine;
+        // these tell which numbers the objects of the file have in the other instrument
+        sentTo.clear(); sentSounds.clear(); declined.clear(); heard.clear(); placed = new Map(); places = new Map(); samplePlaces = null; checked = null; missing = []; lacks = [];
+      }
+      store();
+    }
+    /** the user selects the instrument. A live connection goes on with the other one. */
+    async function choose(target) {
+      if (busy || starting || target === side()) { if (target === side()) setTarget(target); return render(); }
+      const on = isOn(); stop(); setTarget(target); state = 'off'; detail = ''; host.sync();
+      if (on) await toggle(); else render();
+    }
+
+    /** a button for windows that can be open without the bar */
+    const otherButton = () => ({ label: emulated() ? 'Use Real K2000' : 'Use Emulator', value: 'other', left: true });
+    const useOther = () => choose(emulated() ? 'k2000' : 'emulator');
 
     // ---------------------------------------------------------------- MIDI ports
-    const ports = map => [...map.values()].filter(p => p.state !== 'disconnected');
+    const connected = map => [...map.values()].filter(p => p.state !== 'disconnected');
+    /** the ports of the instrument that is selected */
+    const ports = map => connected(map).filter(p => EMULATOR.test(p.name) === emulated());
     async function access() {
       if (midi) return midi;
       if (!navigator.requestMIDIAccess) throw new Error('This browser cannot use MIDI. Use the KurzFiler application or Google Chrome.');
       try { midi = await navigator.requestMIDIAccess({ sysex: true }); }
       catch (e) { throw new Error('KurzFiler cannot use MIDI: ' + e.message); }
       midi.addEventListener('statechange', e => {
-        if (session && e.port.state === 'disconnected' && (e.port.id === out.id || e.port.id === input.id)) { stop(); state = 'stopped'; detail = 'The MIDI interface was disconnected.'; render(); }
+        if (session && e.port.state === 'disconnected' && (e.port.id === out.id || e.port.id === input.id)) { stop(); state = 'stopped'; detail = emulated() ? 'The emulator was closed.' : 'The MIDI interface was disconnected.'; render(); }
       });
       return midi;
     }
     /** the port of the settings, or the only one that is likely; null if the user must choose */
     function pick(map, wanted) {
       const all = ports(map), um = all.filter(p => LIKELY.test(p.name));
+      if (emulated()) return all[0] || null;
       return all.find(p => p.name === wanted) || (um.length === 1 ? um[0] : all.length === 1 ? all[0] : null);
     }
 
@@ -58,17 +89,18 @@
     }
     async function start() {
       if (!host.program()) return;
+      await firstTarget();
       if (!cfg.accepted) {
-        const r = await host.dialog('Hear Changes on the K2000', `<p>KurzFiler copies the program that you edit to a free program number in your K2000. It does not use a number that has a program, also not a built-in one. Each change goes to that copy, so you can play it while you edit.</p>
-          <p>Your other programs are not changed. The copy stays in the K2000 when you stop.</p>
-          <p><b>Before the first time, save the memory of your K2000 to a disk.</b></p>
-          <p class="hint">On the K2000, go to Program mode and stay out of its program editor. If your K2000 does not have the keymaps, samples and effect of the program, KurzFiler can send them.</p>`,
+        const r = await host.dialog('Hear Changes on the ' + the(), `<p>KurzFiler copies the program that you edit to a free program number in ${emulated() ? 'the emulator (K2000 Reborn)' : 'your K2000'}. It does not use a number that has a program, also not a built-in one. Each change goes to that copy, so you can play it while you edit.</p>
+          <p>Your other programs are not changed. The copy stays in the ${the()} when you stop.</p>
+          <p><b>Before the first time, save the memory of ${emulated() ? 'the emulator' : 'your K2000'} to a disk.</b></p>
+          <p class="hint">On the ${the()}, go to Program mode and stay out of its program editor. If ${emulated() ? 'the emulator' : 'your K2000'} does not have the keymaps, samples and effect of the program, KurzFiler can send them.</p>`,
           [{ label: 'Cancel', cancel: true }, { label: 'Start', primary: true }]);
         if (!r) return;
         cfg.accepted = true; store();
       }
       if (!await connect() || !host.program()) return; // the editor was closed in the meantime
-      addLog('Start: out "' + out.name + '", in "' + input.name + '", channel ' + cfg.channel + ', SysEx ID ' + cfg.dev + (cfg.reselect ? ', selects again after each change' : ''));
+      addLog('Start: ' + the() + ', out "' + out.name + '", in "' + input.name + '", channel ' + cfg.channel + ', SysEx ID ' + cfg.dev + (cfg.reselect ? ', selects again after each change' : ''));
       const s = session = newSession({
         status: (st, d) => { state = st; detail = d || ''; if (st === 'stopped' && session === s) { session = null; release(); } render(); },
         sent: () => { if (host.label() ? cfg.browse : cfg.repeat) { clearTimeout(repeatTimer); repeatTimer = setTimeout(playAgain, 250); } }
@@ -76,10 +108,16 @@
       last = null; lastKeymap = null; edited = null; placed = new Map(); checked = null; missing = []; lacks = []; declined.clear(); heard.clear(); places = new Map(); state = 'searching'; detail = '';
       follow();
     }
+    /** before the user selected an instrument: the emulator, if only that is there */
+    async function firstTarget() {
+      await access(); if (cfg.target) return;
+      const has = emulator => [midi.outputs, midi.inputs].every(m => connected(m).some(p => EMULATOR.test(p.name) === emulator && (emulator || !VIRTUAL.test(p.name))));
+      if (has(true) && !has(false) && !cfg.out) { setTarget('emulator'); render(); }
+    }
     /** opens the ports; false if the user did not choose them */
     async function connect() {
-      await access();
-      if (!ports(midi.outputs).length || !ports(midi.inputs).length) throw new Error('No MIDI interface was found. Connect it, and then start again.');
+      await firstTarget();
+      if (!ports(midi.outputs).length || !ports(midi.inputs).length) throw new Error(emulated() ? 'The emulator was not found. Open the K2000 Reborn app, and then start again.' : 'No MIDI interface was found. Connect it, and then start again.' + (connected(midi.outputs).length ? ' To use the emulator, select it in this bar.' : ''));
       out = pick(midi.outputs, cfg.out); input = pick(midi.inputs, cfg.in);
       if (!out || !input) { if (!await settings()) return false; out = pick(midi.outputs, cfg.out); input = pick(midi.inputs, cfg.in); if (!out || !input) return false; }
       await Promise.all([out.open(), input.open()]);
@@ -87,7 +125,7 @@
     }
     function newSession(more) {
       // a program that is open here as an original must not be used as the copy
-      const mine = cfg.saved && [...origins.values()].some(o => o.id === cfg.saved.id);
+      const mine = cfg.saved && [...origins.values()].some(o => o.side === side() && o.id === cfg.saved.id);
       const s = new X.Session(Object.assign({
         send: b => out.send(b), dev: cfg.dev, channel: cfg.channel - 1, reselect: cfg.reselect, saved: mine ? null : cfg.saved, savedKeymap: cfg.savedKeymap, log: addLog,
         status() { }, store: v => { cfg.saved = v; store(); }, storeKeymap: v => { cfg.savedKeymap = v; store(); }
@@ -101,14 +139,14 @@
       busy = text; render(); host.sync();
       let s = session;
       try {
-        if (!s) { if (!await connect()) return; addLog('Start: out "' + out.name + '", in "' + input.name + '", SysEx ID ' + cfg.dev); s = newSession(); }
+        if (!s) { if (!await connect()) return; addLog('Start: ' + the() + ', out "' + out.name + '", in "' + input.name + '", SysEx ID ' + cfg.dev); s = newSession(); }
         return await fn(s);
       } finally {
         if (s && s !== session) { s.stop(); if (!session && input) input.onmidimessage = null; }
         busy = ''; render(); host.sync();
       }
     }
-    const message = e => e.message === 'stopped' ? 'The connection to the K2000 stopped.' : e.message;
+    const message = e => e.message === 'stopped' ? 'The connection to the ' + the() + ' stopped.' : e.message;
 
     // ---------------------------------------------------------------- programs that are in the K2000
     const FIRST_BANK = 2, LAST_BANK = 9;
@@ -117,8 +155,8 @@
     async function openFromSynth() {
       let chosen = null;
       try {
-        chosen = await withSession('Reading programs from the K2000…', async s => {
-          const ids = await choose(s); if (!ids || !ids.length) return null;
+        chosen = await withSession('Reading programs…', async s => {
+          const ids = await choosePrograms(s); if (ids === 'other') return ids; if (!ids || !ids.length) return null;
           const list = [];
           for (const id of ids) {
             busy = `Reading program ${id} (${list.length + 1} of ${ids.length})…`; render(); if (!host.program()) host.toast(busy);
@@ -127,23 +165,27 @@
             if (!X.same(X.programBytes(p), r.data)) { addLog('Program ' + id + ' cannot be written back the same'); throw new Error('Program ' + id + ' has data that KurzFiler does not know, so it was not opened.'); }
             const objects = [];
             if (!P.whyNotEditable(p)) for (const [type, n] of needs(p, new Map())) { const i = await s.describe(type, n); if (i.size) objects.push([type + '.' + n, i.name.trimEnd()]); }
-            list.push({ program: p, origin: { id, name: r.name, inRam: r.inRam, data: r.data }, objects });
+            list.push({ program: p, origin: { side: side(), id, name: r.name, inRam: r.inRam, data: r.data }, objects });
           }
           return list;
         });
-      } catch (e) { addLog(message(e)); return host.dialog('Could not read from the K2000', `<p>${esc(message(e))}</p>`, [{ label: 'OK', primary: true }]); }
+      } catch (e) {
+        addLog(message(e));
+        chosen = await host.dialog('Could not read from the ' + the(), `<p>${esc(message(e))}</p>`, [otherButton(), { label: 'OK', cancel: true, primary: true }]);
+      }
+      if (chosen === 'other') { await useOther(); return openFromSynth(); }
       if (!chosen || !await host.openPrograms(chosen.map(c => c.program))) return;
       if (session && chosen.some(c => c.origin.id === session.slot)) stop(); // this copy is an original now
       origins = new Map(chosen.map(c => [c.program.hash, c.origin])); names = new Map(chosen.flatMap(c => c.objects));
       host.opened();
     }
     /** the list of programs; it fills while the banks are read. Returns the chosen numbers. */
-    async function choose(s) {
+    async function choosePrograms(s) {
       const all = []; let gone = false;
-      const answer = host.dialog('Open from K2000', `<input class="tf" type="search" id="ks-find" placeholder="Search by name or number" spellcheck="false" autocomplete="off" aria-label="Search">
-        <select multiple size="16" id="ks-list" aria-label="Programs in the K2000"></select><p class="hint" id="ks-state" role="status"></p>
-        <p class="hint">Hold ⌘ to choose more than one. The programs open as a new document. Nothing changes in the K2000.</p>`,
-        [{ label: 'Cancel', cancel: true }, { label: 'Open', primary: true, collect: b => [...$('#ks-list', b).selectedOptions].map(o => +o.value) }], (b, d) => {
+      const answer = host.dialog('Open from ' + the(), `<input class="tf" type="search" id="ks-find" placeholder="Search by name or number" spellcheck="false" autocomplete="off" aria-label="Search">
+        <select multiple size="16" id="ks-list" aria-label="Programs in the ${the()}"></select><p class="hint" id="ks-state" role="status"></p>
+        <p class="hint">Hold ⌘ to choose more than one. The programs open as a new document. Nothing changes in the ${the()}.</p>`,
+        [otherButton(), { label: 'Cancel', cancel: true }, { label: 'Open', primary: true, collect: b => [...$('#ks-list', b).selectedOptions].map(o => +o.value) }], (b, d) => {
           const list = $('#ks-list', b), find = $('#ks-find', b), open = $('#dlg-buttons .primary', d);
           const sync = () => { open.disabled = !list.selectedOptions.length; };
           const show = () => {
@@ -165,17 +207,17 @@
                 const more = await s.list(X.TYPE.PROGRAM, bank); if (gone) return;
                 if (more.length) { all.push(...more); show(); }
               }
-              if (!gone) text.textContent = all.length ? all.length + ' programs in 200 to 999.' : 'The K2000 has no programs in 200 to 999.';
+              if (!gone) text.textContent = all.length ? all.length + ' programs in 200 to 999.' : 'The ' + the() + ' has no programs in 200 to 999.';
             } catch (e) { if (!gone) { text.textContent = message(e); text.classList.add('ks-error'); } }
           })();
         });
       const r = await answer; gone = true;
-      return Array.isArray(r) ? r : null;
+      return Array.isArray(r) || r === 'other' ? r : null;
     }
     /** asks where the program of the editor must go, and saves it there; true if it was saved */
     async function saveToSynth(p) {
       p = p || host.program(); if (!p) return false;
-      const known = origins, origin = known.get(p.hash);
+      const known = origins, from = known.get(p.hash), origin = from && from.side === side() ? from : undefined;
       try {
         return !!await withSession('Looking for a free program number…', async s => {
           const list = needs(p); let r = await find(list, s), data = X.programBytes(moved(p, r.found)); const free = await s.firstFree(Math.max(200, origin ? origin.id : 200)) || await s.firstFree(200);
@@ -185,7 +227,7 @@
           const gone = !!origin && !(await bankOf(Math.floor(origin.id / 100))).some(i => i.id === origin.id);
           const radio = (v, on, label, note) => `<label class="radio"><input type="radio" name="ks-to" value="${v}" ${on ? 'checked' : ''}><span><b>${label}</b><small>${note}</small></span></label>`;
           const replace = origin && origin.inRam && !gone;
-          const to = await host.dialog(known.size ? 'Save Program' : 'Save to K2000', `<p>Where do you want to save <b>${esc(p.name)}</b>?</p>
+          const to = await host.dialog(known.size ? 'Save Program' : 'Save to ' + the(), `<p>Where do you want to save <b>${esc(p.name)}</b>${emulated() || cfg.other ? ' in the ' + (emulated() ? 'emulator' : 'real K2000') : ''}?</p>
             ${free === null ? '' : radio('new', true, `To a new program number <input class="tf" type="number" id="ks-id" min="200" max="999" value="${free}" aria-label="Program number">`, `<span id="ks-free" role="status">Program ${free} is free.</span> ` + (gone ? `Program ${origin.id}, where this program was, is not in the K2000 any more.` : origin ? `Program ${origin.id} stays as it is.` : 'Your other programs stay as they are.'))}
             ${replace ? radio('replace', free === null, `Replace program ${origin.id} “${esc(origin.name)}”`, 'The version that is in the K2000 now is lost. KurzFiler first sends a test copy to a free number from 999 down, and that copy stays there.') : ''}
             ${known.size ? radio('file', free === null && !replace, 'To a .KRZ file on this Mac', 'The file has the program and its keymaps, samples and effect. You can use it on its own.') : ''}
@@ -216,18 +258,18 @@
             const sent = await sendLacks(r.lacks, s); if (sent === null) return false;
             if (sent) { r = await find(list, s); data = X.programBytes(moved(p, r.found)); }
           }
-          busy = `Saving program ${id} in the K2000. Do not switch it off…`; render();
+          busy = `Saving program ${id} in the ${the()}. Do not switch it off…`; render();
           await s.saveProgram(id, p.name, data, to.to === 'replace' ? origin : null);
           if (cfg.saved && cfg.saved.id === id) { cfg.saved = null; store(); } // this number belongs to the user now
-          known.set(p.hash, { id, name: X.asciiName(p.name) || 'KurzFiler', inRam: true, data, from: p, keymaps: withSamples(p) });
+          known.set(p.hash, { side: side(), id, name: X.asciiName(p.name) || 'KurzFiler', inRam: true, data, from: p, keymaps: withSamples(p) });
           if (s !== session) for (const m of X.selectProgram(cfg.channel - 1, id)) out.send(m);
-          host.toast('Saved as program ' + id + ' in the K2000');
+          host.toast('Saved as program ' + id + ' in the ' + the());
           host.savedToSynth();
           return true;
         });
       } catch (e) {
         addLog(message(e));
-        const r = await host.dialog('Not saved in the K2000', `<p>${esc(message(e))}</p>`, [...(known.size ? [{ label: 'Save to a .KRZ File…', value: 'file', left: true }] : []), { label: 'OK', cancel: true, primary: true }]);
+        const r = await host.dialog('Not saved in the ' + the(), `<p>${esc(message(e))}</p>`, [...(known.size ? [{ label: 'Save to a .KRZ File…', value: 'file', left: true }] : []), { label: 'OK', cancel: true, primary: true }]);
         if (r !== 'file') return false;
         const more = await gather([p]); return !!more && host.saveFile(p, more);
       }
@@ -258,6 +300,8 @@
     }
     async function related(programs, s) {
       try {
+        // the objects must come from the instrument that has the program, because another one can have others at these numbers
+        if (programs.some(p => { const o = origins.get(p.hash); return o && o.side !== side(); })) throw new Error(emulated() ? 'The program is from the real K2000, but the emulator is selected. Select the real K2000, and then try again.' : 'The program is from the emulator, but the real K2000 is selected. Select the emulator, and then try again.');
         busy = 'Reading related objects from the K2000…'; render();
         const found = await progress('Reading from the K2000', (show, wanted) => readRelated(programs, s, show, wanted)); if (!found) return null;
         const { objects, parts, problems } = found, left = await getSounds(parts, s); if (!left) return null;
@@ -338,7 +382,7 @@
 
     /** true if the K2000 has this version of the program */
     function isInSynth(p) {
-      const o = origins.get(p.hash); if (!o || o.name !== p.name || P.whyNotEditable(p)) return false;
+      const o = origins.get(p.hash); if (!o || o.side !== side() || o.name !== p.name || P.whyNotEditable(p)) return false;
       // a saved program can have other numbers for its keymaps there, so it is compared with the version that was saved
       return X.same(o.from ? X.programBytes(o.from) : o.data, X.programBytes(p)) && withSamples(p).every(k => o.keymaps ? o.keymaps.includes(k) : !host.changed(k.hash));
     }
@@ -360,20 +404,20 @@
           const o = await s.loadObject(X.TYPE.KEYMAP, id, true); if (!o) throw new Error('Keymap ' + id + ' is not in the K2000.');
           return { keymap: O.keymap(K.makeHash(id, K.T_KEYMAP), o.name, o.data), inRam: o.inRam };
         }) || null;
-      } catch (e) { addLog(message(e)); await host.dialog('Could not read from the K2000', `<p>${esc(message(e))}</p>`, [{ label: 'OK', primary: true }]); return null; }
+      } catch (e) { addLog(message(e)); await host.dialog('Could not read from the ' + the(), `<p>${esc(message(e))}</p>`, [{ label: 'OK', primary: true }]); return null; }
     }
     /** another document was opened, or its objects got other numbers */
     function forget() { origins = new Map(); names = new Map(); sentTo.clear(); sentSounds.clear(); declined.clear(); heard.clear(); edited = null; placed = new Map(); }
 
     /** what belongs to this document, for the time when another document is the active one */
-    const keep = () => ({ origins, names, sentTo: [...sentTo], sentSounds: [...sentSounds] });
-    function use(kept) { forget(); if (kept) { origins = kept.origins; names = kept.names; for (const [k, v] of kept.sentTo) sentTo.set(k, v); for (const [k, v] of kept.sentSounds) sentSounds.set(k, v); } }
+    const keep = () => ({ side: side(), origins, names, sentTo: [...sentTo], sentSounds: [...sentSounds] });
+    function use(kept) { forget(); if (kept) { origins = kept.origins; names = kept.names; if (kept.side !== side()) return; for (const [k, v] of kept.sentTo) sentTo.set(k, v); for (const [k, v] of kept.sentSounds) sentSounds.set(k, v); } }
 
     function stop() {
       if (!session) return;
       const slot = session.slot, kept = session.have;
       session.stop(); session = null; release();
-      state = 'off'; detail = kept ? 'The copy is still in the K2000 as program ' + slot + '.' : ''; missing = []; lacks = []; edited = null;
+      state = 'off'; detail = kept ? 'The copy is still in the ' + the() + ' as program ' + slot + '.' : ''; missing = []; lacks = []; edited = null;
       addLog('Stopped');
       render();
     }
@@ -535,7 +579,7 @@
       const { samples, there, problems } = need, all = samples.reduce((n, o) => n + O.framesOf(o), 0), seconds = X.dumpSeconds(all), free = await s.memory();
       const bytes = [...effects, ...keymaps, ...samples].reduce((n, o) => n + o.body().length + 64, 0), full = !free ? '' : all > free.words ? `The samples need ${bytesText(2 * all)}, but the K2000 has only ${bytesText(2 * free.words)} of free sample memory.` : bytes + 8192 > free.objects ? 'The K2000 has not enough free program memory for these objects.' : '';
       const line = o => `${kindOf(o)} ${o.id} ${o.name}` + (o instanceof K.KSample && O.framesOf(o) ? ' · ' + bytesText(2 * O.framesOf(o)) : '');
-      const go = await host.dialog('Send Objects to the K2000', `<p>The program uses these objects, but the K2000 does not have them, has another version, or lost their sound:</p>${list([...keymaps, ...samples, ...effects].map(line))}
+      const go = await host.dialog('Send Objects to the ' + the(), `<p>The program uses these objects, but the K2000 does not have them, has another version, or lost their sound:</p>${list([...keymaps, ...samples, ...effects].map(line))}
         ${problems.length ? `<p class="ks-error">KurzFiler cannot send these samples, so parts of the program can be silent:</p>${list(problems)}` : ''}
         ${full ? `<p class="ks-error">${esc(full)} Delete objects there that you do not need, and then try again.</p>` : `<p>KurzFiler sends them to free numbers and does not change other objects.${all ? ` This takes ${minutes(seconds)}${seconds < 45 ? '' : ', because MIDI is slow'}.` : ''}</p>`}
         ${all ? '<p class="hint">The K2000 loses its samples when you switch it off. For large samples, it is quicker to load the file from the disk of the K2000.</p>' : ''}`,
@@ -651,15 +695,19 @@
     async function settings() {
       try { await access(); } catch (e) { state = 'stopped'; detail = e.message; render(); return false; }
       const list = (map, name, now) => { const all = ports(map), p = pick(map, now); return `<select class="tf" id="${name}">${p ? '' : '<option value="">Choose…</option>'}${all.map(x => `<option ${x === p ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`; };
-      const r = await host.dialog('MIDI Settings', `
-        <div class="field"><label>MIDI output<small>to MIDI In of the K2000</small></label>${list(midi.outputs, 'lv-out', cfg.out)}</div>
-        <div class="field"><label>MIDI input<small>from MIDI Out of the K2000</small></label>${list(midi.inputs, 'lv-in', cfg.in)}</div>
+      const r = await host.dialog(emulated() ? 'MIDI Settings of the Emulator' : 'MIDI Settings', `
+        ${emulated() ? `<p>${ports(midi.outputs).length ? 'KurzFiler found the emulator.' : 'KurzFiler did not find the emulator. Open the K2000 Reborn app.'}</p>` : `<div class="field"><label>MIDI output<small>to MIDI In of the K2000</small></label>${list(midi.outputs, 'lv-out', cfg.out)}</div>
+        <div class="field"><label>MIDI input<small>from MIDI Out of the K2000</small></label>${list(midi.inputs, 'lv-in', cfg.in)}</div>`}
         <div class="field"><label>MIDI channel<small>the current channel in Program mode</small></label><select class="tf" id="lv-ch">${Array.from({ length: 16 }, (_, i) => `<option ${i + 1 === cfg.channel ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></div>
         <div class="field"><label>SysEx ID<small>SysExID on the MIDI RECV page</small></label><input class="tf" id="lv-dev" type="number" min="0" max="127" value="${cfg.dev}"></div>
         <label class="lv-check"><input type="checkbox" id="lv-sel" ${cfg.reselect ? 'checked' : ''}><span>Select the program again after each change<small>If you hear changes without this, turn it off.</small></span></label>
         <details class="lv-log"><summary>MIDI log</summary><textarea readonly rows="9" aria-label="MIDI log">${esc(log.join('\n') || 'Nothing was sent yet.')}</textarea></details>`,
-        [{ label: 'Cancel', cancel: true }, { label: 'OK', primary: true, collect: b => ({ out: $('#lv-out', b).value, in: $('#lv-in', b).value, channel: +$('#lv-ch', b).value, dev: +$('#lv-dev', b).value, reselect: $('#lv-sel', b).checked }) }]);
+        [otherButton(), { label: 'Cancel', cancel: true }, { label: 'OK', primary: true, collect: b => ({ ...(emulated() ? {} : { out: $('#lv-out', b).value, in: $('#lv-in', b).value }), channel: +$('#lv-ch', b).value, dev: +$('#lv-dev', b).value, reselect: $('#lv-sel', b).checked }) }]);
       if (!r) return false;
+      if (r === 'other') {
+        if (starting || busy) { setTarget(emulated() ? 'k2000' : 'emulator'); return false; } // a connection was being made; the user starts it again
+        await useOther(); return settings();
+      }
       if (!(Number.isInteger(r.dev) && r.dev >= 0 && r.dev <= 127)) { host.toast('The SysEx ID must be 0 to 127.', true); return false; }
       const changed = Object.keys(r).some(k => r[k] !== cfg[k]);
       Object.assign(cfg, r); store();
@@ -679,22 +727,24 @@
       if (busy) return busy;
       const n = session && session.slot;
       switch (state) {
-        case 'searching': return 'Looking for a free program number and the keymaps in the K2000…';
-        case 'sending': case 'ready': return n ? (host.label() ? host.label() + ': program' : 'Program') + ` ${n} in the K2000, channel ${cfg.channel}` + otherBank() : 'Connecting…';
+        case 'searching': return 'Looking for a free program number and the keymaps in the ' + the() + '…';
+        case 'sending': case 'ready': return n ? (host.label() ? host.label() + ': program' : 'Program') + ` ${n} in the ${the()}, channel ${cfg.channel}` + otherBank() : 'Connecting…';
         case 'blocked': return 'The K2000 has this program open in its own editor. Push EXIT there until you see Program mode.';
         case 'stopped': return detail;
       }
-      return detail || (host.label() ? 'Play ' + host.label() + ' on your K2000.' : host.keymap() ? 'Play the keymap on your K2000 while you edit it.' : 'Play the program on your K2000 while you edit it.');
+      const on = emulated() ? 'the emulator' : 'your K2000';
+      return detail || (host.label() ? 'Play ' + host.label() + ` on ${on}.` : host.keymap() ? `Play the keymap on ${on} while you edit it.` : `Play the program on ${on} while you edit it.`);
     }
-    el.innerHTML = `<i class="lv-dot"></i><span id="lv-text" role="status"></span><button class="btn small" type="button" data-cmd="live" id="lv-main"></button><span id="lv-missing"></span><span class="tb-flex"></span>
+    el.innerHTML = `<i class="lv-dot"></i><span id="lv-text" role="status"></span><button class="btn small" type="button" data-cmd="live" id="lv-main"></button><select id="lv-target" class="lv-target" aria-label="Instrument"><option value="k2000">Real K2000</option><option value="emulator">Emulator</option></select><span id="lv-missing"></span><span class="tb-flex"></span>
       <button class="btn small" type="button" id="lv-hold"></button><input type="text" class="pe-val" id="lv-note" aria-label="Note" spellcheck="false" autocomplete="off">
       <label class="lv-repeat"><input type="checkbox" id="lv-repeat"> <span></span></label><button class="btn small" type="button" data-cmd="midiSettings">MIDI Settings…</button>`;
     function render() {
       const on = isOn();
       el.dataset.state = on ? state : state === 'stopped' ? 'stopped' : 'off';
-      $('#lv-main', el).textContent = on ? 'Stop' : 'Hear on K2000';
+      $('#lv-main', el).textContent = on ? 'Stop' : emulated() ? 'Hear on Emulator' : 'Hear on K2000';
       $('#lv-main', el).classList.toggle('primary', !on);
       $('#lv-main', el).disabled = !!busy;
+      $('#lv-target', el).value = side(); $('#lv-target', el).disabled = !!busy || starting;
       const t = $('#lv-text', el), text = statusText(); if (t.textContent !== text) { t.textContent = text; t.title = text; }
       const m = $('#lv-missing', el); m.hidden = !missing.length;
       m.innerHTML = missing.length ? `<button class="btn small" type="button" id="lv-why">${missing.length === 1 ? '1 object does' : missing.length + ' objects do'} not match…</button>` : '';
@@ -711,6 +761,7 @@
     }
     el.addEventListener('click', e => { if (e.target.id === 'lv-hold') hold(); else if (e.target.id === 'lv-why') explain(); });
     el.addEventListener('change', e => {
+      if (e.target.id === 'lv-target') choose(e.target.value);
       if (e.target.id === 'lv-repeat') { cfg[host.label() ? 'browse' : 'repeat'] = e.target.checked; store(); }
       if (e.target.id === 'lv-note') {
         try { const n = K.parseNote(e.target.value); if (!(n >= 0 && n <= 127)) throw 0; cfg.note = K.noteName(n); store(); if (held) noteOn(); }

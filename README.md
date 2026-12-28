@@ -47,7 +47,7 @@ KurzFiler for macOS also has these functions:
 - A search filter, columns that you can sort, and a light mode and a dark mode.
 - Editors for programs, keymaps and samples.
 - A library with the programs of all your files.
-- A connection to a K2000 through MIDI.
+- A connection to a K2000 through MIDI, or to the K2000 Reborn emulator on the same Mac.
 - Mac menus, file associations, **Open Recent**, and drag and drop.
 
 ### Program editor
@@ -250,6 +250,25 @@ KurzFiler makes a copy of the program in the K2000. The copy gets the highest fr
 - If the K2000 does not have a keymap or effect that the program uses, KurzFiler shows a message. If the object is in your file, KurzFiler can send it.
 - If the K2000 selects a different program, set **PChgType** to **Extended** or **Kurzweil**. This parameter is on the **XMIT** page of the K2000 MIDI mode.
 
+### Use the emulator
+
+[K2000 Reborn for macOS](https://github.com/leonardolopezchavira/kurzweil-k2000-reborn) is an emulator of the K2000. KurzFiler can use it as an alternative to a real K2000. A MIDI interface is not necessary. You must have a version of the standalone app that makes the **K2000 Reborn** MIDI ports. Version 1.1.0 does not make them.
+
+1. Open the K2000 Reborn app and wait for Program mode.
+2. In the bar below the editor, select **Emulator**.
+3. Click **Hear on Emulator**.
+
+All the functions for a K2000 also operate with the emulator. If the emulator is open and there is no MIDI interface, KurzFiler selects the emulator automatically the first time. After that, KurzFiler keeps your selection.
+
+- To change between the two instruments, select **Real K2000** or **Emulator** in the bar. The windows **Open from K2000** and **MIDI Settings** have a button for this.
+- KurzFiler keeps different MIDI settings for each instrument.
+- A program that you open from one instrument does not replace a program in the other. You can save it there with a new number.
+- To save a program from an instrument in a file, first select that instrument. KurzFiler must read the keymaps and samples from it.
+
+**CAUTION: If the real K2000 is also connected to the MIDI input of the emulator, set a different SysEx ID in each instrument. If the IDs are the same, the emulator stores each object that KurzFiler reads from the real K2000. The object replaces the object with the same number in the emulator.** To set the ID in the emulator, push **MIDI** and **RECV**, and set **SysEx ID** to 1. Then set **SysEx ID** to 1 in the **MIDI Settings** of the emulator in KurzFiler.
+
+This function is new. We did a test with the program of the emulator on Linux, with OS 3.87. We did not do a test of the two apps together on a Mac.
+
 ### Send keymaps, samples and effects
 
 ![The window shows the objects that the K2000 does not have](docs/screenshot-send.png)
@@ -384,7 +403,7 @@ To start the application from the source code, install Electron. Then type `elec
 
 The tests compare the results of this application with the results of the original KurzFiler. The test harness `test/Ref.java` operates the original KurzFiler classes without a user interface. The script `difftest.js` compares their output with the output of this application. Where possible, it compares the files byte by byte.
 
-Fourteen tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `keymaptest.js` does tests of the keymap functions. `keymapeditortest.js` operates the keymap editor in a web browser. `copytest.js` does tests of the copy function. `twofilestest.js` operates two files side by side in a web browser. `sampletest.js` does tests of the sample functions. `sampleeditortest.js` operates the sample editor in a web browser. `librarytest.js` does tests of the library functions. `librarypaneltest.js` operates the library in a web browser. `livetest.js`, `livepaneltest.js`, `synthtest.js` and `sendtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
+Fifteen tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `keymaptest.js` does tests of the keymap functions. `keymapeditortest.js` operates the keymap editor in a web browser. `copytest.js` does tests of the copy function. `twofilestest.js` operates two files side by side in a web browser. `sampletest.js` does tests of the sample functions. `sampleeditortest.js` operates the sample editor in a web browser. `librarytest.js` does tests of the library functions. `librarypaneltest.js` operates the library in a web browser. `livetest.js`, `livepaneltest.js`, `synthtest.js` and `sendtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). `emulatortest.js` does tests of the selection between a real K2000 and the emulator. To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
 
 ```sh
 node test/programtest.js
@@ -401,6 +420,7 @@ node test/librarypaneltest.js # Playwright for Node is necessary
 node test/livepaneltest.js # Playwright for Node is necessary
 node test/synthtest.js     # Playwright for Node is necessary
 node test/sendtest.js      # Playwright for Node is necessary
+node test/emulatortest.js  # Playwright for Node is necessary
 ```
 
 To do the other tests, type these commands:
