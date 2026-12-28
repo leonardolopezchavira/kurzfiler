@@ -14,10 +14,10 @@
   'use strict';
 
   // ---------------------------------------------------------------- hashes
-  const T_PROGRAM = 36, T_KEYMAP = 37, T_SAMPLE = 38, T_SETUP = 41, T_STUDIO = 44;
+  const T_PROGRAM = 36, T_KEYMAP = 37, T_SAMPLE = 38, T_SETUP = 39, T_SETUP_K25 = 41, T_STUDIO = 44;
   const T_QABANK = 111, T_SONG = 112, T_EFFECT = 113;
   const TYPE_NAMES = {
-    36: 'Program', 37: 'Keymap', 38: 'Sample', 41: 'Setup', 44: 'Studio',
+    36: 'Program', 37: 'Keymap', 38: 'Sample', 39: 'Setup', 41: 'Setup', 44: 'Studio',
     111: 'QA Bank', 112: 'Song', 113: 'Effect'
   };
   const PKS = new Set([T_PROGRAM, T_KEYMAP, T_SAMPLE]);
@@ -147,6 +147,42 @@
     body() { return this.data; }
     clone() { return this.copyBase(new KDefault(0, '', this.data)); }
     updateLinks() { }
+  }
+
+  // ---- setups of the K2000. The K2500 and the K2600 have another type (41), which KurzFiler keeps as it is.
+  const SETUP_HEAD = 8, SETUP_ZONE = 16, SETUP_ZONES = 3, SETUP_SIZE = SETUP_HEAD + SETUP_ZONES * SETUP_ZONE;
+  /** The data starts with the effect (tag 15), and then has the three zones (tags 3, 4 and 5) of 16 bytes each. */
+  class KSetup extends KDefault {
+    /** null, or the reason why this setup must be kept byte for byte */
+    get problem() {
+      const d = this.data; if (d.length < SETUP_SIZE) return 'the data is too short';
+      return d[0] === 15 && [0, 1, 2].every(z => d[SETUP_HEAD + z * SETUP_ZONE] === 3 + z) ? null : 'the data does not start as expected';
+    }
+    clone() { return this.copyBase(new KSetup(0, '', this.data)); }
+    withData(data) { const s = this.clone(); s.data = data; return s; }
+    /** the number of the program of a zone from 0; 0 is no program */
+    programID(zone) { const at = SETUP_HEAD + zone * SETUP_ZONE + 2; return this.data[at] << 8 | this.data[at + 1]; }
+    /** the number of the program of the K2000 in a zone, or 0. A zone that is only for MIDI has the number of a program of another instrument. */
+    ownProgram(zone) { return (this.data[SETUP_HEAD + zone * SETUP_ZONE + 6] & 3) === 1 ? 0 : this.programID(zone); }
+    /** true if the zone plays the K2000 or an instrument at its MIDI output */
+    zoneOn(zone) { return (this.data[SETUP_HEAD + zone * SETUP_ZONE + 6] & 3) !== 3; }
+    description() {
+      if (this.problem) return '';
+      const l = [0, 1, 2].filter(z => this.zoneOn(z)).map(z => this.programID(z) || 'none');
+      return l.length ? (l.length === 1 ? 'Program ' : 'Programs ') + l.join(', ') : 'All zones off';
+    }
+    dependants() { return this.problem ? [] : [...new Set([0, 1, 2].map(z => this.ownProgram(z)).filter(id => id > 0 && id < 1000))].sort((a, b) => a - b).map(id => makeHash(id, T_PROGRAM)); }
+    /** returns a changed copy, or this if nothing changes */
+    withLinks(map) {
+      if (this.problem) return this;
+      let d = this.data;
+      for (let z = 0; z < SETUP_ZONES; z++) {
+        const h = map.get(makeHash(this.ownProgram(z) & 1023, T_PROGRAM)); if (h === undefined || !this.ownProgram(z)) continue;
+        if (d === this.data) d = d.slice();
+        const at = SETUP_HEAD + z * SETUP_ZONE + 2, id = hashID(h); d[at] = id >>> 8; d[at + 1] = id & 255;
+      }
+      return d === this.data ? this : this.withData(d);
+    }
   }
 
   // ---- programs
@@ -564,6 +600,11 @@
         if (p.problem) warnings.push('Program ' + p.id + ' "' + name + '" has data that KurzFiler does not know (' + p.problem + '). It is kept unchanged, and its keymap numbers are not updated.');
         return p;
       }
+      case T_SETUP: {
+        const s = new KSetup(hash, name, body);
+        if (s.problem) warnings.push('Setup ' + s.id + ' "' + name + '" has data that KurzFiler does not know (' + s.problem + '). It is kept unchanged.');
+        return s;
+      }
       default: return new KDefault(hash, name, body);
     }
   }
@@ -703,7 +744,7 @@
 
   /**
    * Insert foreign objects into `target` (a Map) following KFile.importData of the original:
-   * samples first, then keymaps, then everything else; links are updated on the way.
+   * samples first, then keymaps, then programs, then everything else; links are updated on the way.
    * Returns the list of new hashes.
    */
   function importObjects(target, incoming, fillMode, fillStart) {
@@ -735,6 +776,7 @@
     };
     phase(t => t === T_SAMPLE);
     phase(t => t === T_KEYMAP);
+    phase(t => t === T_PROGRAM); // before the setups, which have the numbers of programs
     phase(() => true);
     return added;
   }
@@ -1151,9 +1193,9 @@
   }
 
   return {
-    T_PROGRAM, T_KEYMAP, T_SAMPLE, T_SETUP, T_STUDIO, T_EFFECT, TYPE_NAMES, LEVEL_NAMES, FORMATS, FILL,
+    T_PROGRAM, T_KEYMAP, T_SAMPLE, T_SETUP, T_SETUP_K25, T_STUDIO, T_EFFECT, SETUP_HEAD, SETUP_ZONE, SETUP_ZONES, SETUP_SIZE, TYPE_NAMES, LEVEL_NAMES, FORMATS, FILL,
     hashType, hashID, makeHash, typeName, noteName, parseNote, cleanName,
-    KObject, KDefault, KProgram, KKeymap, KSample, SoundHeader,
+    KObject, KDefault, KProgram, KSetup, KKeymap, KSample, SoundHeader,
     parseKRZ, writeKRZ, importObjects, remapIDs,
     directDependants, dependantsRecursive, users,
     parseWAV, parseAIFF, parseIFF, parseAudio, detectKind, exportWAVs,

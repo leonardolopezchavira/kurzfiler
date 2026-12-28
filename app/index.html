@@ -13,7 +13,7 @@
     <div class="tb-list">
       <button class="btn" data-cmd="new" title="New file (⌘N)">New</button>
       <button class="btn" data-cmd="open" title="Open a .krz / .k25 / .k26 file (⌘O)">Open…</button>
-      <button class="btn" data-cmd="openFromSynth" title="Open programs that are in your K2000 (⇧⌘O)">Open from K2000…</button>
+      <button class="btn" data-cmd="openFromSynth" title="Open programs and setups that are in your K2000 (⇧⌘O)">Open from K2000…</button>
       <button class="btn" data-cmd="library" title="Find programs in all your Kurzweil files (⌘B)">Library</button>
       <i class="tb-gap"></i>
       <button class="btn" data-cmd="newProgram" title="Make a new K2000 program (⇧⌘N)">New Program</button>
@@ -22,7 +22,7 @@
       <button class="btn" data-cmd="exportWav" title="Export selected samples as WAV (⌘E)">Export WAV</button>
     </div>
     <div class="tb-edit">
-      <button class="btn" type="button" data-cmd="closeEditor" title="Back to the list of objects (Esc)">‹ Objects</button>
+      <button class="btn" type="button" data-cmd="closeEditor" id="pe-back" title="Back (Esc)">‹ Objects</button>
       <span class="tb-note">Program <span class="pe-id"></span></span>
       <input id="pe-name" type="text" class="tf" maxlength="16" spellcheck="false" autocomplete="off" aria-label="Program name">
     </div>
@@ -35,6 +35,11 @@
       <button class="btn" type="button" data-cmd="closeEditor" id="se-back" title="Back (Esc)">‹ Objects</button>
       <span class="tb-note">Sample <span class="se-id"></span></span>
       <input id="se-name" type="text" class="tf" maxlength="16" spellcheck="false" autocomplete="off" aria-label="Sample name">
+    </div>
+    <div class="tb-setup">
+      <button class="btn" type="button" data-cmd="closeEditor" title="Back to the list of objects (Esc)">‹ Objects</button>
+      <span class="tb-note">Setup <span class="ue-id"></span></span>
+      <input id="ue-name" type="text" class="tf" maxlength="16" spellcheck="false" autocomplete="off" aria-label="Setup name">
     </div>
     <div class="tb-library">
       <button class="btn" type="button" data-cmd="closeEditor" title="Back to the list of objects (Esc)">‹ Objects</button>
@@ -107,6 +112,7 @@
     </section>
 
     <aside class="inspector" id="inspector"></aside>
+    <section class="editor" id="setupeditor" aria-label="Setup editor" hidden></section>
     <section class="editor" id="editor" aria-label="Program editor" hidden></section>
     <section class="editor" id="keymapeditor" aria-label="Keymap editor" hidden></section>
     <section class="editor" id="sampleeditor" aria-label="Sample editor" hidden></section>
@@ -130,11 +136,13 @@
 <script src="k2-objects.js"></script>
 <script src="k2-keymap.js"></script>
 <script src="k2-sample.js"></script>
+<script src="k2-setup.js"></script>
 <script src="k2-copy.js"></script>
 <script src="k2-library.js"></script>
 <script src="library-panel.js"></script>
 <script src="keymap-editor.js"></script>
 <script src="sample-editor.js"></script>
+<script src="setup-editor.js"></script>
 <script src="k2-sysex.js"></script>
 <script src="live-panel.js"></script>
 <script src="app.js"></script>
