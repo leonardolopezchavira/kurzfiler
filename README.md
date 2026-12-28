@@ -28,7 +28,7 @@ The pictures and the key names in this document are for macOS. On Windows, there
 | **Show in Finder** | **Show in Folder** |
 | **To a .KRZ file on this Mac** | **To a .KRZ file on this computer** |
 
-**The Windows version is new.** We did tests of the installation, the files and the library on Windows. We did not do a test with a K2000 that is connected to a Windows computer.
+**The Windows version is new.** We did tests of the installation, the files and the library on Windows. A MIDI test without an instrument was also correct. We did not do a test with a K2000 that is connected to a Windows computer.
 
 ![KurzFiler shows a sample and its waveform](docs/screenshot-sample.png)
 
