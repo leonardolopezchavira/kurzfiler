@@ -4,3 +4,4 @@ test/.work/
 node_modules/
 .DS_Store
 *.kurzfiler-tmp
+__pycache__/

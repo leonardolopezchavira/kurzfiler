@@ -1,8 +1,8 @@
-# KurzFiler for macOS
+# KurzFiler for macOS and Windows
 
-KurzFiler for macOS is a file manager for the **Kurzweil K2000, K2500 and K2600** instruments. It is a new version of the original KurzFiler. It is a native application for Mac computers with Apple Silicon. It does not use Java. It also has editors for K2000 programs, keymaps and samples, and a library that finds the programs in your files.
+KurzFiler is a file manager for the **Kurzweil K2000, K2500 and K2600** instruments. It is a new version of the original KurzFiler. It operates on Mac computers with Apple Silicon and on Windows computers. It does not use Java. It also has editors for K2000 programs, keymaps and samples, and a library that finds the programs in your files.
 
-KurzFiler for macOS can do these tasks:
+KurzFiler can do these tasks:
 
 - Open and save `.krz`, `.k25` and `.k26` files.
 - Change WAV and AIFF audio into K2000 samples.
@@ -16,11 +16,25 @@ KurzFiler for macOS can do these tasks:
 - Open programs from the memory of a K2000, edit them, and save them in the K2000 again.
 - Send and receive the keymaps, samples and effect of a program through MIDI.
 
+The pictures and the key names in this document are for macOS. On Windows, there are these differences:
+
+| macOS | Windows |
+|---|---|
+| Command key (⌘) | Ctrl key |
+| Option key | Alt key |
+| Return key | Enter key |
+| **KurzFiler > Fill Mode** | **Options > Fill Mode** |
+| **KurzFiler > About KurzFiler** | **Help > About KurzFiler** |
+| **Show in Finder** | **Show in Folder** |
+| **To a .KRZ file on this Mac** | **To a .KRZ file on this computer** |
+
+**The Windows version is new.** We did tests of the installation, the files and the library on Windows. We also connected a K2000 to a computer with Windows 11. The K2000 played programs from the library correctly. We did not do a test of the other MIDI functions with a K2000 on Windows.
+
 ![KurzFiler shows a sample and its waveform](docs/screenshot-sample.png)
 
 ## Functions
 
-KurzFiler for macOS has all the functions of the original KurzFiler (versions 1.1d and 1.2):
+KurzFiler has all the functions of the original KurzFiler (versions 1.1d and 1.2):
 
 - Open, join and save Kurzweil files. Use **Save As** to save a file for the K2000 (`.krz`), the K2500 (`.k25`) or the K2600 (`.k26`). An older instrument does not have all the program functions. KurzFiler removes these functions when you save a file for that instrument.
 - Import audio files as samples. KurzFiler accepts these formats:
@@ -39,7 +53,7 @@ KurzFiler for macOS has all the functions of the original KurzFiler (versions 1.
   - **Append**.
   - **Merge**.
 
-KurzFiler for macOS also has these functions:
+KurzFiler also has these functions that the original KurzFiler does not have:
 
 - A waveform view. Push the Space bar to play the selected sample.
 - A keyboard in the keymap view. Click a key to play it.
@@ -48,7 +62,7 @@ KurzFiler for macOS also has these functions:
 - Editors for programs, keymaps and samples.
 - A library with the programs of all your files.
 - A connection to a K2000 through MIDI.
-- Mac menus, file associations, **Open Recent**, and drag and drop.
+- Menus, file associations, **Open Recent**, and drag and drop.
 
 ### Program editor
 
@@ -70,7 +84,7 @@ The program editor changes the parameters of K2000 programs. Double-click a prog
 
 The editor has these limits:
 
-- The Mac does not play the sound of a program. To hear it, connect a K2000. Refer to [Hear changes on a K2000](#hear-changes-on-a-k2000).
+- The computer does not play the sound of a program. To hear it, connect a K2000. Refer to [Hear changes on a K2000](#hear-changes-on-a-k2000).
 - It edits only K2000 programs. KurzFiler keeps programs for the K2500 and the K2600, but the editor does not open them.
 - KurzFiler does not change a program that contains unknown data. When you open this program in the editor, KurzFiler shows a message.
 
@@ -120,7 +134,7 @@ The sample editor changes the start, the loop and the end of a sample. Double-cl
 - Click **‹** or **›** adjacent to a value to go to the previous or the next zero crossing.
 - **Loop joint** shows the end of the loop on the left and the start of the loop on the right. If the line has a step in the middle, you can hear a click.
 - Push the Space bar to hear the sample. You can move the loop while the sample plays.
-- To zoom, move two fingers apart on the trackpad, or click **+** and **−**. To move the view, drag the small waveform.
+- To zoom, move two fingers apart on the trackpad. As an alternative, hold the Ctrl key and turn the mouse wheel, or click **+** and **−**. To move the view, drag the small waveform.
 - If a sample has more than one root key, select the root key on the left. Each root key has its own points.
 - You can undo each change.
 
@@ -199,7 +213,7 @@ To see only the programs in one folder, click the folder on the left. To see its
 
 The search also finds words in tags and notes. KurzFiler shows your favorites and the programs of a tag also when they do not play fully.
 
-KurzFiler keeps favorites, tags and notes in one file on your Mac: `~/Library/Application Support/KurzFiler/library-marks.json`. It does not change your Kurzweil files. If you change a program and save it in the same file with the same name and number, KurzFiler finds it again.
+KurzFiler keeps favorites, tags and notes in one file on your computer. On macOS, this file is `~/Library/Application Support/KurzFiler/library-marks.json`. On Windows, it is `%APPDATA%\KurzFiler\library-marks.json`. KurzFiler does not change your Kurzweil files. If you change a program and save it in the same file with the same name and number, KurzFiler finds it again.
 
 #### Hear a program from the library
 
@@ -219,9 +233,9 @@ If the K2000 does not have the keymaps, samples and effect of the program, KurzF
 
 Many files contain the same programs. KurzFiler shows such programs one time. They have the same name and the same data, and their samples have the same size. To see each copy, clear **Hide repeats**.
 
-KurzFiler keeps the results on your Mac. When you open the library again after a start, KurzFiler reads only new and changed files. To do this at a different time, click **Look for New Files**.
+KurzFiler keeps the results on your computer. When you open the library again after a start, KurzFiler reads only new and changed files. To do this at a different time, click **Look for New Files**.
 
-This function is new. We used the library on a Mac. We used only a simulated K2000 for the test of **Hear on K2000** in the library. The library is only in the Mac application, not in a web browser.
+This function is new. We used the library on a Mac. We used only a simulated K2000 for the test of **Hear on K2000** in the library. The library is only in the application, not in a web browser.
 
 ### Hear changes on a K2000
 
@@ -239,7 +253,7 @@ You must have a MIDI interface. Connect it to the **MIDI In** and **MIDI Out** c
 4. If KurzFiler shows a list of objects that the K2000 does not have, click **Send**. Refer to [Send keymaps, samples and effects](#send-keymaps-samples-and-effects).
 5. Play the keyboard, or click **Hold Note**.
 6. Change the parameters.
-7. To keep the changes on your Mac, click **Save to File** at the top right.
+7. To keep the changes on your computer, click **Save to File** at the top right.
 
 KurzFiler finds each keymap and effect in the K2000 by its name. It does not change the numbers in your file.
 
@@ -248,6 +262,7 @@ KurzFiler makes a copy of the program in the K2000. The copy gets the highest fr
 - **Play after each change** plays a short note each time that you change a parameter.
 - **MIDI Settings** shows the MIDI interface, the MIDI channel, the SysEx ID and a list of the MIDI messages.
 - If the K2000 does not have a keymap or effect that the program uses, KurzFiler shows a message. If the object is in your file, KurzFiler can send it.
+- On Windows, only one program at a time can use a MIDI interface. If KurzFiler does not find the interface, close KurzFiler and the other programs that use MIDI. Then open KurzFiler again.
 - If the K2000 selects a different program, set **PChgType** to **Extended** or **Kurzweil**. This parameter is on the **XMIT** page of the K2000 MIDI mode.
 
 ### Send keymaps, samples and effects
@@ -271,7 +286,7 @@ This function is new. We did a test with a K2000 that has OS 3.87. KurzFiler fou
 
 **CAUTION: Save the data in the K2000 memory to a disk before you use this function. KurzFiler writes data to this memory.**
 
-You can edit a program that is in your K2000 but not on your Mac. This function is new. We did a test with a K2000 that has OS 3.87. KurzFiler showed the correct list of programs. It saved a changed program with a new number, and it also replaced a program correctly. We used only a simulated K2000 for the tests of large programs.
+You can edit a program that is in your K2000 but not on your computer. This function is new. We did a test with a K2000 that has OS 3.87. KurzFiler showed the correct list of programs. It saved a changed program with a new number, and it also replaced a program correctly. We used only a simulated K2000 for the tests of large programs.
 
 1. Connect the MIDI interface to the **MIDI In** and **MIDI Out** connectors of the K2000.
 2. Set the K2000 to Program mode.
@@ -314,10 +329,16 @@ The K2000 does not send samples that have copy protection. If the file cannot co
 
 ## Requirements
 
+For macOS:
+
 - A Mac computer with Apple Silicon (M1 or newer).
 - macOS 12 or newer.
 
-## Installation
+For Windows:
+
+- A 64-bit computer with Windows 10 or Windows 11.
+
+## Installation on macOS
 
 Apple did not notarize this application. Thus, macOS stops the application the first time that you open it. Do this procedure to open it.
 
@@ -334,6 +355,20 @@ As an alternative to steps 5 thru 7, type this command in Terminal:
 ```sh
 xattr -dr com.apple.quarantine /Applications/KurzFiler.app
 ```
+
+## Installation on Windows
+
+This application does not have a paid signature. Thus, Windows can show a message the first time that you open the installer.
+
+1. Download `KurzFiler-windows-x64-setup.exe` from the [Releases](../../releases) page.
+2. If the browser shows a warning, keep the file.
+3. Double-click the file.
+4. If Windows shows the message "Windows protected your PC", click **More info**. Then click **Run anyway**.
+5. Do the steps that the installer shows. An administrator password is not necessary.
+
+After the installation, `.krz`, `.k25` and `.k26` files open in KurzFiler when you double-click them. If Windows asks for an application, select KurzFiler.
+
+To install a new version, do the same procedure again. To remove KurzFiler, open **Settings > Apps** in Windows. The favorites, tags and notes of the library stay on the computer.
 
 ## Structure of the source code
 
@@ -353,8 +388,12 @@ xattr -dr com.apple.quarantine /Applications/KurzFiler.app
 | `app/library-scan.js` | Reads the programs of all the files in a folder and keeps the results. |
 | `app/library-panel.js` | The user interface of the library. |
 | `app/index.html`, `app.js`, `app.css` | The user interface. It also operates in a web browser. To use it in a web browser, open `app/index.html`. In a web browser, the application downloads files. It does not show save dialogs. |
-| `app/main.js`, `app/preload.js` | The Electron shell. It controls the window, the Mac menus, the file dialogs and the file associations. |
+| `app/platform.js` | The differences between macOS and Windows: key names, words, file names and paths. It operates in Node and in a web browser. |
+| `app/write-file.js` | Writes files. An error does not cause damage to the old file. |
+| `app/main.js`, `app/preload.js` | The Electron shell. It controls the window, the menus, the file dialogs and the file associations. |
 | `build/package.py` | This script makes `KurzFiler.app` from the official Electron macOS arm64 runtime. It also adds an ad-hoc signature to the application. |
+| `build/package_windows.py`, `build/installer.iss` | These files make `KurzFiler.exe` from the official Electron Windows x64 runtime, and its installer. |
+| `build/app_files.py` | The list of the files in the application. If you add a file to `app/`, add it to this list. |
 | `build/make_icon.py` | This script draws the application icon. |
 | `test/` | The tests. These tests compare the results with the original KurzFiler. There are also tests for audio, for the user interface and for Electron. |
 
@@ -362,7 +401,7 @@ xattr -dr com.apple.quarantine /Applications/KurzFiler.app
 
 The release workflow builds the application automatically. Refer to [Releases](#releases).
 
-To build the application on your computer, you must have these items:
+To build the macOS version on your computer, you must have these items:
 
 - A Mac computer. Only macOS can make the DMG file. On Linux, the script makes a zip file for tests.
 - Python 3.
@@ -370,7 +409,7 @@ To build the application on your computer, you must have these items:
 - The Electron 39.2.7 `darwin-arm64` zip file. Get it from the [Electron releases](https://github.com/electron/electron/releases/tag/v39.2.7) page.
 - [`rcodesign`](https://github.com/indygreg/apple-platform-rs). It operates on macOS and on Linux.
 
-To build the application, type this command:
+To build the macOS version, type this command:
 
 ```sh
 ELECTRON_ZIP=path/to/electron-v39.2.7-darwin-arm64.zip RCODESIGN=path/to/rcodesign python3 build/package.py
@@ -378,13 +417,22 @@ ELECTRON_ZIP=path/to/electron-v39.2.7-darwin-arm64.zip RCODESIGN=path/to/rcodesi
 
 On macOS, the script writes the application to `dist/KurzFiler-mac-arm64.dmg`. On Linux, it writes `dist/KurzFiler-mac-arm64.zip`.
 
+To build the Windows version, you must have a Windows computer with these items:
+
+- Python 3.
+- [Inno Setup 6](https://jrsoftware.org/isinfo.php).
+- The Electron 39.2.7 `win32-x64` zip file.
+- [`rcedit`](https://github.com/electron/rcedit).
+
+Set `ELECTRON_ZIP` and `RCEDIT` to the paths of the two files. Then type `python build/package_windows.py`. The script writes the installer to `dist/KurzFiler-windows-x64-setup.exe`.
+
 To start the application from the source code, install Electron. Then type `electron app`.
 
 ### Tests
 
 The tests compare the results of this application with the results of the original KurzFiler. The test harness `test/Ref.java` operates the original KurzFiler classes without a user interface. The script `difftest.js` compares their output with the output of this application. Where possible, it compares the files byte by byte.
 
-Fourteen tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `keymaptest.js` does tests of the keymap functions. `keymapeditortest.js` operates the keymap editor in a web browser. `copytest.js` does tests of the copy function. `twofilestest.js` operates two files side by side in a web browser. `sampletest.js` does tests of the sample functions. `sampleeditortest.js` operates the sample editor in a web browser. `librarytest.js` does tests of the library functions. `librarypaneltest.js` operates the library in a web browser. `livetest.js`, `livepaneltest.js`, `synthtest.js` and `sendtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
+Sixteen tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `keymaptest.js` does tests of the keymap functions. `keymapeditortest.js` operates the keymap editor in a web browser. `copytest.js` does tests of the copy function. `twofilestest.js` operates two files side by side in a web browser. `sampletest.js` does tests of the sample functions. `sampleeditortest.js` operates the sample editor in a web browser. `librarytest.js` does tests of the library functions. `librarypaneltest.js` operates the library in a web browser. `platformtest.js` does tests of the differences between macOS and Windows. `windowstest.js` operates the installed application on a Windows computer. `livetest.js`, `livepaneltest.js`, `synthtest.js` and `sendtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
 
 ```sh
 node test/programtest.js
@@ -393,6 +441,7 @@ node test/keymaptest.js
 node test/copytest.js
 node test/sampletest.js
 node test/librarytest.js
+node test/platformtest.js
 node test/editortest.js    # Playwright for Node is necessary
 node test/keymapeditortest.js # Playwright for Node is necessary
 node test/twofilestest.js  # Playwright for Node is necessary
@@ -416,31 +465,31 @@ python3 test/uitest.py     # Playwright is necessary
 
 ### Releases
 
-The GitHub workflow `.github/workflows/release.yml` builds the DMG file on a macOS computer and publishes the release.
+The GitHub workflow `.github/workflows/release.yml` builds the DMG file on a macOS computer and the installer on a Windows computer. It also installs the Windows version and does `windowstest.js`. Then it publishes the release.
 
 To make a release, do these steps:
 
 1. Set the new version number in `app/package.json`.
-2. Write the release text in `docs/release-notes/v<version>.md`. For example, `docs/release-notes/v2.7.1.md`.
+2. Write the release text in `docs/release-notes/v<version>.md`. For example, `docs/release-notes/v2.8.0.md`.
 3. Commit the changes and push them to `main`.
 4. Make a tag with the same version number, and push it:
 
    ```sh
-   git tag v2.7.1
-   git push origin v2.7.1
+   git tag v2.8.0
+   git push origin v2.8.0
    ```
 
-The workflow builds the DMG file and publishes the release. It adds the SHA-256 checksum to the release text.
+The workflow builds the two files and publishes the release. It adds the SHA-256 checksums to the release text.
 
 As an alternative to step 4, make the tag on the GitHub website:
 
 1. Open the **Releases** page of the repository, and click **Draft a new release**.
-2. Type the new tag, for example `v2.7.1`. Make sure that the target is `main`.
+2. Type the new tag, for example `v2.8.0`. Make sure that the target is `main`.
 3. Click **Publish release**.
 
-The workflow then adds the title, the release text and the DMG file to this release. The release does not have the DMG file until the workflow is completed.
+The workflow then adds the title, the release text and the two files to this release. The release does not have these files until the workflow is completed.
 
-To build the DMG file without a release, go to **Actions > Build and release > Run workflow**. Then the DMG file is available as a workflow artifact.
+To build the files without a release, go to **Actions > Build and release > Run workflow**. Then the files are available as workflow artifacts. A pull request that changes the application also builds the Windows version.
 
 ### Differences from the original program
 

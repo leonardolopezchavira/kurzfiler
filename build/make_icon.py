@@ -1,4 +1,4 @@
-"""Draws the KurzFiler app icon and packs it into an .icns file."""
+"""Draws the KurzFiler app icon and packs it into an .icns file (macOS) and an .ico file (Windows)."""
 import io, math, struct, sys
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -88,4 +88,6 @@ for t, sz in entries:
     data = png(sz)
     blob += t + struct.pack('>I', len(data) + 8) + data
 open(sys.argv[1] + '.icns', 'wb').write(b'icns' + struct.pack('>I', len(blob) + 8) + blob)
+# Windows icons have no margin
+out.crop((76, 76, 948, 948)).save(sys.argv[1] + '.ico', sizes=[(n, n) for n in (16, 20, 24, 32, 40, 48, 64, 128, 256)])
 print('icon written')

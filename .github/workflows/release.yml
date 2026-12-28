@@ -1,12 +1,13 @@
-# Builds KurzFiler.app for Apple Silicon, puts it in a DMG and publishes a GitHub release.
+# Builds KurzFiler for macOS (a DMG) and for Windows (an installer), and publishes a GitHub release.
 #
-# - Push a tag such as v2.0.0: the workflow builds the DMG and publishes the release.
+# - Push a tag such as v2.0.0: the workflow builds the two files and publishes the release.
 #   The release text comes from docs/release-notes/<tag>.md (or is generated if that file is missing).
-# - Or publish a release with a new tag on the Releases page: the workflow adds the text and the DMG to it.
+# - Or publish a release with a new tag on the Releases page: the workflow adds the text and the two files to it.
 # - Run the workflow manually (Actions tab > Build and release > Run workflow): it only builds
-#   the DMG and keeps it as a workflow artifact, so you can test it before you tag.
+#   the files and keeps them as workflow artifacts, so you can test them before you tag.
+# - A pull request that changes the application builds and tests the Windows version.
 #
-# The job runs on macOS because only Apple's hdiutil makes a compressed DMG.
+# The DMG needs macOS because only Apple's hdiutil makes a compressed DMG.
 
 name: Build and release
 
@@ -14,9 +15,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+  pull_request:
+    paths: ['app/**', 'build/**', 'test/windowstest.js', 'test/library-files.js', '.github/workflows/release.yml']
 
 permissions:
-  contents: write
+  contents: read
 
 # Do not name variables RCODESIGN_*: rcodesign reads them as its own settings and stops.
 env:
@@ -24,9 +27,14 @@ env:
   ELECTRON_SHA256: bda657a77c074ee0c6a0e5d5f6de17918d7cf959306b454f6fadb07a08588883
   APPLE_CODESIGN_VERSION: 0.29.0
   APPLE_CODESIGN_SHA256: d98372d5524226ccf9dc0eda03d4e4f5826182dabb2fc3f2bd303ed9113a748d
+  ELECTRON_WINDOWS_SHA256: 3464537fa4be6b7b073f1c9b694ac2eb1f632d6ec36f6eeac9e00d8a279f188c
+  RCEDIT_VERSION: 2.0.0
+  RCEDIT_SHA256: 3e7801db1a5edbec91b49a24a094aad776cb4515488ea5a4ca2289c400eade2a
+  PLAYWRIGHT_VERSION: 1.63.0
 
 jobs:
-  build:
+  mac:
+    if: github.event_name != 'pull_request'
     # An Intel Mac makes the same DMG: the script puts the arm64 files of Electron in the application, it does not compile.
     # GitHub had no free arm64 Mac (macos-latest) for this job three times on 2026-12-27.
     runs-on: macos-15-intel
@@ -56,7 +64,6 @@ jobs:
       - name: Build KurzFiler.app and the DMG
         run: |
           ELECTRON_ZIP=build/cache/electron.zip RCODESIGN=build/cache/rcodesign python3 build/package.py
-          cd dist && shasum -a 256 KurzFiler-mac-arm64.dmg | tee SHA256SUMS.txt
 
       - name: Check the DMG
         run: |
@@ -71,15 +78,84 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: KurzFiler-mac-arm64
-          path: |
-            dist/KurzFiler-mac-arm64.dmg
-            dist/SHA256SUMS.txt
+          path: dist/KurzFiler-mac-arm64.dmg
+
+  windows:
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Electron and rcedit
+        run: |
+          mkdir -p build/cache
+          curl -sSfL -o build/cache/electron.zip \
+            "https://github.com/electron/electron/releases/download/v${ELECTRON_VERSION}/electron-v${ELECTRON_VERSION}-win32-x64.zip"
+          echo "${ELECTRON_WINDOWS_SHA256}  build/cache/electron.zip" | sha256sum -c -
+          curl -sSfL -o build/cache/rcedit.exe \
+            "https://github.com/electron/rcedit/releases/download/v${RCEDIT_VERSION}/rcedit-x64.exe"
+          echo "${RCEDIT_SHA256}  build/cache/rcedit.exe" | sha256sum -c -
+
+      - name: Build KurzFiler.exe and the installer
+        run: python build/package_windows.py
+
+      - name: Install KurzFiler
+        shell: pwsh
+        run: |
+          $p = Start-Process dist/KurzFiler-windows-x64-setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=install.log' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content install.log; exit 1 }
+
+      - name: Test the installed application
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts --prefix "$RUNNER_TEMP/pw" "playwright@${PLAYWRIGHT_VERSION}"
+          NODE_PATH="$(cygpath -w "$RUNNER_TEMP/pw/node_modules")" node test/windowstest.js "" shots
+
+      - name: Remove KurzFiler
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\KurzFiler"
+          Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT' -Wait
+          Start-Sleep 5
+          if (Test-Path "$app\KurzFiler.exe") { throw 'KurzFiler.exe is still there' }
+          if ((Get-ItemProperty 'HKCU:\Software\Classes\.krz' -ErrorAction SilentlyContinue).'(default)') { throw 'The file type is still there' }
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-screenshots
+          path: shots
+          if-no-files-found: ignore
+
+      - name: Keep the installer as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KurzFiler-windows-x64
+          path: dist/KurzFiler-windows-x64-setup.exe
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get the DMG and the installer
+        uses: actions/download-artifact@v4
+        with:
+          pattern: KurzFiler-*
+          path: dist
+          merge-multiple: true
 
       - name: Publish the release
-        if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          (cd dist && sha256sum KurzFiler-mac-arm64.dmg KurzFiler-windows-x64-setup.exe | tee SHA256SUMS.txt)
           notes="docs/release-notes/${GITHUB_REF_NAME}.md"
           if [ -f "$notes" ]; then
             cp "$notes" dist/notes.md
@@ -88,21 +164,21 @@ jobs:
           fi
           {
             echo
-            echo "## Checksum"
+            echo "## Checksums"
             echo
-            echo "This is the SHA-256 checksum of \`KurzFiler-mac-arm64.dmg\`:"
+            echo "These are the SHA-256 checksums of the files:"
             echo
-            echo "\`$(cut -d' ' -f1 dist/SHA256SUMS.txt)\`"
+            while read -r sum file; do echo "- \`$file\`: \`$sum\`"; done < dist/SHA256SUMS.txt
           } >> dist/notes.md
           version="${GITHUB_REF_NAME#v}"
-          title="KurzFiler for macOS ${version}"
+          title="KurzFiler ${version}"
           # The release is already there if somebody made the tag on the Releases page of GitHub.
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             gh release edit "$GITHUB_REF_NAME" --title "$title" --notes-file dist/notes.md
-            gh release upload "$GITHUB_REF_NAME" dist/KurzFiler-mac-arm64.dmg dist/SHA256SUMS.txt --clobber
+            gh release upload "$GITHUB_REF_NAME" dist/KurzFiler-mac-arm64.dmg dist/KurzFiler-windows-x64-setup.exe dist/SHA256SUMS.txt --clobber
           else
             gh release create "$GITHUB_REF_NAME" \
-              dist/KurzFiler-mac-arm64.dmg dist/SHA256SUMS.txt \
+              dist/KurzFiler-mac-arm64.dmg dist/KurzFiler-windows-x64-setup.exe dist/SHA256SUMS.txt \
               --title "$title" \
               --notes-file dist/notes.md \
               $([ -f "$notes" ] || echo --generate-notes)

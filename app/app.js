@@ -1,12 +1,12 @@
 /* KurzFiler for macOS — user interface. GPL v3 or later. */
 (function () {
   'use strict';
-  const K = window.KRZ, M = window.K2M, P = window.K2P, C = window.K2C, S = window.K2S;
+  const K = window.KRZ, M = window.K2M, P = window.K2P, C = window.K2C, S = window.K2S, F = window.KFP;
   const $ = (s, el) => (el || document).querySelector(s);
   const $$ = (s, el) => [...(el || document).querySelectorAll(s)];
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmtBytes = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? Math.round(n / 1024) + ' KB' : n + ' B';
-  const isMac = /Mac/.test(navigator.platform) || /Mac OS/.test(navigator.userAgent);
+  const isMac = F.mac;
 
   // ------------------------------------------------------------------ host (Electron or browser)
   const native = window.kfNative || null;
@@ -56,6 +56,10 @@
     const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1500);
   }
+
+  // the shortcuts in index.html are those of a Mac
+  for (const e of $$('[title]')) e.title = F.keys(e.title);
+  for (const e of $$('.menu .k')) e.textContent = F.keys(e.textContent);
 
   // the list for a second file is a copy of the first one
   {
@@ -362,7 +366,7 @@
       const p = peaks(c, W);
       for (let x = 0; x < W; x++) { const y0 = mid - p.maxs[x] * band / 2 * .92, y1 = mid - p.mins[x] * band / 2 * .92; ctx.fillRect(x, y0, 1, Math.max(1, y1 - y0)); }
     });
-    if (!n) { ctx.fillStyle = css.getPropertyValue('--muted'); ctx.font = '22px -apple-system, sans-serif'; ctx.fillText('No sample data in this file', 20, H / 2); }
+    if (!n) { ctx.fillStyle = css.getPropertyValue('--muted'); ctx.font = '22px -apple-system, "Segoe UI", sans-serif'; ctx.fillText('No sample data in this file', 20, H / 2); }
     const kv = $('#sample-kv'); if (kv) kv.innerHTML = sampleKV(s, h);
   }
 
@@ -619,7 +623,7 @@
     sync: () => syncCommands(),
     async openFile() { const f = await host.open('krz', false); return f && f.find(Boolean) || null; },
     async saveFile(p, related) {
-      const path = await host.save((p.name.trim() || 'Program').replace(/[\/\\:]/g, '-') + '.krz', 'krz'); if (!path || refuseOther(path)) return false;
+      const path = await host.save((p.name.trim() || 'Program') + '.krz', 'krz'); if (!path || refuseOther(path)) return false;
       const own = K.dependantsRecursive(state.objects, p.hash).map(h => state.objects.get(h));
       if (state.objects.size === 1 + own.length) return writeDoc(path, 'krz', related);
       try { if (await host.write(path, K.writeKRZ([p, ...own, ...related], 'krz'))) { toast('Saved ' + baseName(path) + withRelated(related)); return true; } }
@@ -1121,7 +1125,7 @@
       }
     },
     about: {
-      enabled: () => true, run: () => alertBox('About KurzFiler', `<div class="about"><div class="empty-mark">K</div><b style="font-size:16px">KurzFiler for macOS</b><br><small>Version 2.7.1 · native Apple Silicon</small>
+      enabled: () => true, run: () => alertBox('About KurzFiler', `<div class="about"><div class="empty-mark">K</div><b style="font-size:16px">${F.app}</b><br><small>Version 2.8.0${F.chip && ' · ' + F.chip}</small>
         <p>KurzFiler is a file manager for the Kurzweil K2000, K2500 and K2600 instruments. It also edits K2000 programs.</p>
         <p><small>It is a new version of KurzFiler by Marc Halbrügge and Sven Thoennissen (2001–2008).<br>Free software under the GNU General Public License, version 3 or later.</small></p></div>`)
     },
@@ -1133,12 +1137,12 @@
         <dt>Save</dt><dd style="text-align:left">The Save button is at the top right. Click the arrow adjacent to it to see the other save functions.</dd>
         <dt>Import</dt><dd style="text-align:left">Adds WAV, AIFF or IFF audio as samples, or adds the objects of other Kurzweil files. The Fill Mode sets the numbers.</dd>
         <dt>Add Second File</dt><dd style="text-align:left">Shows two files side by side. Drag programs, keymaps or samples from one file to the other. KurzFiler also copies the objects that they use. Click the arrow adjacent to a program to see its layers. Drag a layer to a program to add it there. The commands are for the file that you clicked last.</dd>
-        <dt>Edit Program</dt><dd style="text-align:left">Double-click a K2000 program. Drag a slider, or type a value and push Return. Push an arrow key to change a value by one step. Hold Shift to change it by 10 steps. Push Esc to close the editor.</dd>
+        <dt>Edit Program</dt><dd style="text-align:left">Double-click a K2000 program. Drag a slider, or type a value and push ${F.enter}. Push an arrow key to change a value by one step. Hold Shift to change it by 10 steps. Push Esc to close the editor.</dd>
         <dt>New Program</dt><dd style="text-align:left">Makes a program with one layer that plays keymap 1, and opens it.</dd>
         <dt>Hear on K2000</dt><dd style="text-align:left">While you edit a program, KurzFiler sends each change through MIDI to a copy in your K2000. The copy gets a free number, the highest one from 900 thru 999 if possible. It never replaces another program. If your K2000 does not have the keymaps, samples and effect of the program, click Send to send them.</dd>
         <dt>Edit Keymap</dt><dd style="text-align:left">Double-click a keymap. Click a key range to select it. Drag its edge to move it. To make a new range, drag across the keys. Then select a sample, or change the tuning and the volume.</dd>
         <dt>Edit Sample</dt><dd style="text-align:left">Double-click a sample. Drag the lines S (start), A (alt start), L (loop start) and E (end), or type a value. Push the Space bar to hear the sample. The loop changes while it plays.</dd>
-        <dt>Rename</dt><dd style="text-align:left">Select an object and push Return. A name can have a maximum of 16 characters.</dd>
+        <dt>Rename</dt><dd style="text-align:left">Select an object and push ${F.enter}. A name can have a maximum of 16 characters.</dd>
         <dt>New Instrument</dt><dd style="text-align:left">Makes a keymap and a program from the selected samples. Each sample plays at its root key and at the adjacent keys. Set the root keys first.</dd>
         <dt>New Drumset</dt><dd style="text-align:left">Makes a keymap and a program from the selected samples. Each sample gets one key. The first key is C0. The pitch of the samples does not change.</dd>
         <dt>Velocity Split</dt><dd style="text-align:left">Select keymaps. Then select the keymap that plays at each of the 8 velocity levels.</dd>
@@ -1248,7 +1252,7 @@
   ];
   function buildMenubar() {
     const mb = $('#menubar'); mb.hidden = false;
-    mb.innerHTML = MENU.map(([t, items]) => `<div class="mb"><button type="button">${t}</button><div class="menu">${items.map(i => i === '-' ? '<hr>' : typeof i === 'string' ? `<div class="sub-title">${i}</div>` : `<button type="button" data-cmd="${i[0]}">${i[1]}<span class="k">${i[2] || ''}</span></button>`).join('')}</div></div>`).join('');
+    mb.innerHTML = MENU.map(([t, items]) => `<div class="mb"><button type="button">${t}</button><div class="menu">${items.map(i => i === '-' ? '<hr>' : typeof i === 'string' ? `<div class="sub-title">${i}</div>` : `<button type="button" data-cmd="${i[0]}">${i[1]}<span class="k">${F.keys(i[2] || '')}</span></button>`).join('')}</div></div>`).join('');
     mb.addEventListener('click', e => {
       const top = e.target.closest('.mb > button');
       if (top) { const m = top.parentElement; const was = m.classList.contains('open'); $$('.mb', mb).forEach(x => x.classList.remove('open')); if (!was) m.classList.add('open'); e.stopPropagation(); return; }
@@ -1416,7 +1420,7 @@
 
   // ------------------------------------------------------------------ native bridge
   if (native) {
-    document.body.classList.add('native');
+    document.body.classList.add('native'); if (isMac) document.body.classList.add('mac');
     native.onMenu(cmd => run(cmd));
     native.onOpenFiles(async files => { if (await askSaveChanges('opening another file')) openFiles(files); });
     native.onImportFiles(files => importFiles(files));

@@ -3,9 +3,11 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const library = require('./library-scan.js');
+const library = require('./library-scan.js'), platform = require('./platform.js'), { writeFile } = require('./write-file.js');
+const mac = platform.mac;
 
 app.setName('KurzFiler');
+if (platform.windows) app.setAppUserModelId('io.github.kurzfiler.windows'); // the same as in build/installer.iss
 let win = null;
 let rendererReady = false;
 let pending = [];          // files to open once the window is ready
@@ -15,8 +17,10 @@ let menuStates = {};
 let recent = [];
 let lastDir = app.getPath('documents');
 
-const KRZ_EXT = ['krz', 'k25', 'k26', 'KRZ', 'K25', 'K26'];
-const AUDIO_EXT = ['wav', 'wave', 'aif', 'aiff', 'aifc', 'iff', '8svx', 'svx', 'WAV', 'AIF', 'AIFF', 'IFF'];
+// in Windows, upper case and lower case are the same in a file dialog
+const bothCases = (list, upper) => platform.windows ? list : list.concat(upper);
+const KRZ_EXT = bothCases(['krz', 'k25', 'k26'], ['KRZ', 'K25', 'K26']);
+const AUDIO_EXT = bothCases(['wav', 'wave', 'aif', 'aiff', 'aifc', 'iff', '8svx', 'svx'], ['WAV', 'AIF', 'AIFF', 'IFF']);
 const recentFile = () => path.join(app.getPath('userData'), 'recent.json');
 function loadRecent() { try { recent = JSON.parse(fs.readFileSync(recentFile(), 'utf8')).filter(p => typeof p === 'string'); } catch (e) { recent = []; } }
 function saveRecent() { try { fs.mkdirSync(path.dirname(recentFile()), { recursive: true }); fs.writeFileSync(recentFile(), JSON.stringify(recent)); } catch (e) { } }
@@ -49,32 +53,33 @@ function cmd(label, id, accelerator, extra) {
   return Object.assign({ id, label, accelerator, enabled: menuStates[id] !== false, click: () => send('menu', id) }, extra || {});
 }
 function buildMenu() {
-  const recentItems = recent.length ? recent.map(p => ({ label: path.basename(p), sublabel: path.dirname(p), click: () => { if (fs.existsSync(p)) openPaths([p]); else { recent = recent.filter(x => x !== p); saveRecent(); buildMenu(); dialog.showMessageBox(win, { type: 'warning', message: 'The file no longer exists.', detail: p }); } } }))
+  const recentItems = recent.length ? recent.map(p => ({ label: mac ? path.basename(p) : p.replace(/&/g, '&&'), sublabel: path.dirname(p), click: () => { if (fs.existsSync(p)) openPaths([p]); else { recent = recent.filter(x => x !== p); saveRecent(); buildMenu(); dialog.showMessageBox(win, { type: 'warning', message: 'The file no longer exists.', detail: p }); } } }))
     .concat([{ type: 'separator' }, { label: 'Clear Menu', click: () => { recent = []; saveRecent(); app.clearRecentDocuments(); buildMenu(); } }])
     : [{ label: 'No Recent Files', enabled: false }];
   const template = [
-    {
+    ...(mac ? [{
       label: 'KurzFiler', submenu: [
         cmd('About KurzFiler', 'about'), { type: 'separator' },
         cmd('Fill Mode…', 'fillMode', 'CmdOrCtrl+,'), { type: 'separator' },
         { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }
       ]
-    },
+    }] : []),
     {
       label: 'File', submenu: [
         cmd('New', 'new', 'CmdOrCtrl+N'), cmd('Open…', 'open', 'CmdOrCtrl+O'), cmd('Open from K2000…', 'openFromSynth', 'Shift+CmdOrCtrl+O'), cmd('Library', 'library', 'CmdOrCtrl+B'), { label: 'Open Recent', submenu: recentItems },
         cmd('Revert to Saved', 'revert'), { type: 'separator' },
         cmd('Import…', 'import', 'CmdOrCtrl+I'), cmd('Remap IDs…', 'remap'), { type: 'separator' },
         cmd('Add Second File', 'addSecond', 'Alt+CmdOrCtrl+O'), cmd('Close This File', 'closeFile'), { type: 'separator' },
-        { role: 'close', label: 'Close Window' },
+        ...(mac ? [{ role: 'close', label: 'Close Window' }] : []),
         cmd('Save', 'save', 'CmdOrCtrl+S'), cmd('Save As…', 'saveAs', 'Shift+CmdOrCtrl+S'), cmd('Save to K2000…', 'saveToSynth'), cmd('Save Selected…', 'saveSelected', 'Alt+CmdOrCtrl+S'),
         cmd('Export Samples as WAV…', 'exportWav', 'CmdOrCtrl+E'), { type: 'separator' },
-        cmd('File Information', 'fileInfo', 'CmdOrCtrl+J')
+        cmd('File Information', 'fileInfo', 'CmdOrCtrl+J'),
+        ...(mac ? [] : [{ type: 'separator' }, { role: 'close', label: 'E&xit' }]) // the application ends when its window closes
       ]
     },
     {
       label: 'Edit', submenu: [
-        cmd('Undo', 'undo', 'CmdOrCtrl+Z'), cmd('Redo', 'redo', 'Shift+CmdOrCtrl+Z'), { type: 'separator' },
+        cmd('Undo', 'undo', 'CmdOrCtrl+Z'), cmd('Redo', 'redo', 'Shift+CmdOrCtrl+Z'), ...(mac ? [] : [{ label: 'Redo', accelerator: 'Ctrl+Y', visible: false, click: () => send('menu', 'redo') }]), { type: 'separator' },
         { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, cmd('Delete', 'delete'), cmd('Copy to Other File', 'copyToOther', 'Alt+CmdOrCtrl+C'), { type: 'separator' },
         cmd('Select All', 'selectAll', 'CmdOrCtrl+A'), cmd('Deselect', 'deselect', 'CmdOrCtrl+D'),
         cmd('Select Dependants', 'selectDependants', 'CmdOrCtrl+Down'), cmd('Select Users', 'selectUsers', 'CmdOrCtrl+Up')
@@ -93,9 +98,10 @@ function buildMenu() {
         cmd('New Drumset…', 'newDrumset'), cmd('New Instrument…', 'newInstrument')
       ]
     },
-    { role: 'windowMenu' },
-    { role: 'help', submenu: [cmd('KurzFiler Help', 'help'), { label: 'Original KurzFiler Project', click: () => shell.openExternal('https://github.com/SpotlightKid/kurzfiler') }] }
+    mac ? { role: 'windowMenu' } : { label: 'O&ptions', submenu: [cmd('Fill Mode…', 'fillMode', 'Ctrl+,')] },
+    { role: 'help', label: mac ? undefined : 'Help', submenu: [cmd('KurzFiler Help', 'help'), { label: 'Original KurzFiler Project', click: () => shell.openExternal('https://github.com/SpotlightKid/kurzfiler') }, ...(mac ? [] : [{ type: 'separator' }, cmd('About KurzFiler', 'about')])] }
   ];
+  if (!mac) for (const m of template) if (!m.label.includes('&')) m.label = '&' + m.label; // Alt and the first letter open a menu
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 function applyMenuStates(states) {
@@ -110,11 +116,12 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1360, height: 860, minWidth: 900, minHeight: 520,
     title: 'KurzFiler', show: false,
-    titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 19 },
+    ...(mac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 19 } } : {}),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#141918' : '#dde3dc',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false }
   });
   win.loadFile(path.join(__dirname, 'index.html'));
+  win.on('page-title-updated', e => e.preventDefault()); // set-title sets the title
   win.once('ready-to-show', () => win.show());
   win.webContents.on('did-finish-load', () => {
     rendererReady = true;
@@ -145,7 +152,7 @@ ipcMain.handle('read-file', (e, p) => readFileObj(p));
 ipcMain.handle('save-dialog', async (e, { defaultName, fmt }) => {
   const ext = { krz: 'krz', k25: 'k25', k26: 'k26' }[fmt] || 'krz';
   const names = { krz: 'Kurzweil K2000 File', k25: 'Kurzweil K2500 File', k26: 'Kurzweil K2600 File' };
-  const r = await dialog.showSaveDialog(win, { defaultPath: path.join(lastDir, defaultName), filters: [{ name: names[fmt] || 'Kurzweil File', extensions: [ext] }], properties: ['createDirectory', 'showOverwriteConfirmation'] });
+  const r = await dialog.showSaveDialog(win, { defaultPath: path.join(lastDir, platform.fileName(defaultName)), filters: [{ name: names[fmt] || 'Kurzweil File', extensions: [ext] }], properties: ['createDirectory', 'showOverwriteConfirmation'] });
   if (r.canceled || !r.filePath) return null;
   let p = r.filePath;
   if (!/\.(krz|k25|k26)$/i.test(p)) p += '.' + ext;
@@ -157,11 +164,7 @@ ipcMain.handle('choose-folder', async () => {
   if (r.canceled || !r.filePaths.length) return null;
   return r.filePaths[0];
 });
-function writeAtomic(p, data) {
-  const tmp = p + '.kurzfiler-tmp';
-  fs.writeFileSync(tmp, Buffer.from(data.buffer, data.byteOffset, data.byteLength));
-  fs.renameSync(tmp, p);
-}
+const writeAtomic = (p, data) => writeFile(p, Buffer.from(data.buffer, data.byteOffset, data.byteLength), p + '.kurzfiler-tmp');
 // the library: the programs of all files in one folder
 const libraryFile = () => path.join(app.getPath('userData'), 'library.json');
 let libraryNow = null, libraryJob = null;
@@ -187,18 +190,18 @@ ipcMain.handle('write-file', (e, p, data) => { writeAtomic(p, data); return true
 ipcMain.handle('write-files', (e, dir, files) => {
   let n = 0;
   for (const f of files) {
-    const safe = f.name.replace(/[\/\\:]/g, '-');
+    const safe = platform.fileName(f.name);
     let p = path.join(dir, safe), i = 2;
     while (fs.existsSync(p)) p = path.join(dir, safe.replace(/\.wav$/i, '') + ' (' + (i++) + ').wav');
     writeAtomic(p, f.data); n++;
   }
-  shell.showItemInFolder(path.join(dir, files[0].name.replace(/[\/\\:]/g, '-')));
+  shell.showItemInFolder(path.join(dir, platform.fileName(files[0].name)));
   return n;
 });
 ipcMain.on('set-title', (e, { title, path: p, dirty }) => {
   if (!win) return;
-  win.setTitle(title);
-  if (process.platform === 'darwin') { win.setRepresentedFilename(p || ''); win.setDocumentEdited(!!dirty); }
+  win.setTitle(mac ? title : (dirty ? '• ' : '') + title + ' – KurzFiler');
+  if (mac) { win.setRepresentedFilename(p || ''); win.setDocumentEdited(!!dirty); }
 });
 ipcMain.on('update-menu', (e, states) => applyMenuStates(states));
 ipcMain.on('add-recent', (e, p) => addRecent(p));
@@ -216,8 +219,19 @@ app.on('before-quit', e => {
 });
 app.on('window-all-closed', () => app.quit());
 app.on('activate', () => { if (!win) createWindow(); });
+/** the Kurzweil files in a command line. Windows starts KurzFiler with the file when you double-click it. */
+const filesIn = (args, dir) => args.filter(a => /\.(krz|k25|k26)$/i.test(a)).map(a => path.resolve(dir, a)).filter(a => fs.existsSync(a));
+// Windows starts the application again for each file. Then the first one opens the file, and the second one ends.
+const first = mac || app.requestSingleInstanceLock();
+if (!first) app.exit();
+app.on('second-instance', (e, args, dir) => {
+  if (win && win.isMinimized()) win.restore();
+  const files = filesIn(args.slice(1), dir);
+  if (files.length) openPaths(files); else if (win) { win.show(); win.focus(); }
+});
 app.whenReady().then(() => {
+  if (!first) return;
   loadRecent(); buildMenu(); createWindow();
-  const args = process.argv.slice(app.isPackaged ? 1 : 2).filter(a => /\.(krz|k25|k26)$/i.test(a) && fs.existsSync(a));
-  if (args.length) openPaths(args);
+  const files = filesIn(process.argv.slice(app.isPackaged ? 1 : 2), process.cwd());
+  if (files.length) openPaths(files);
 });

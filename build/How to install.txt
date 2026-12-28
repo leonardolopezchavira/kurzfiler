@@ -1,4 +1,4 @@
-KurzFiler for macOS 2.7.1 (Apple Silicon)
+KurzFiler for macOS 2.8.0 (Apple Silicon)
 =========================================
 
 REQUIREMENTS
