@@ -22,6 +22,7 @@ async function until(what, f, ms = 20000) { for (const end = Date.now() + ms; ;)
   const opened = () => page.evaluate(() => window.kf && window.kf.state.path), shot = async n => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, n + '.png') }); } };
   const windowTitle = () => execFileSync('powershell', ['-NoProfile', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; (Get-Process KurzFiler | Where-Object MainWindowTitle).MainWindowTitle'], { encoding: 'utf8' }).trim();
   try {
+    await page.setViewportSize({ width: 1360, height: 800 }); // the screen of the test computer is small
     await until('the file opens', async () => await opened() === top); ok('opens the file of the command line', true);
     ok('the title shows the file', /^Top\.krz – KurzFiler$/.test(windowTitle()), windowTitle());
     eq('shortcuts have the names of Windows', await page.getAttribute('[data-cmd=openFromSynth]', 'title'), 'Open programs that are in your K2000 (Ctrl+Shift+O)');

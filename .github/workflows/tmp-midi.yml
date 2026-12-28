@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   midi:
-    runs-on: windows-2022
+    runs-on: windows-2025
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
@@ -18,7 +18,13 @@ jobs:
           New-Item -Path 'HKCU:\Software\Tobias Erichsen\loopMIDI\Ports' -Force | Out-Null
           New-ItemProperty -Path 'HKCU:\Software\Tobias Erichsen\loopMIDI\Ports' -Name 'UM-ONE' -Value 1 -PropertyType DWord -Force | Out-Null
           $exe = Get-ChildItem 'C:\Program Files*\Tobias Erichsen\loopMIDI\loopMIDI.exe' | Select-Object -First 1
-          Start-Process $exe.FullName; Start-Sleep 8
+          Start-Process $exe.FullName; Start-Sleep 12
+          pnputil /enum-drivers | Select-String -Context 1,5 -Pattern 'tevirtual|Erichsen'
+          Get-PnpDevice -Class MEDIA -ErrorAction SilentlyContinue | Format-Table -AutoSize
+          reg query 'HKCU\Software\Tobias Erichsen' /s
+          Add-Type -Namespace W -Name M -MemberDefinition '[DllImport("winmm.dll")] public static extern uint midiInGetNumDevs(); [DllImport("winmm.dll")] public static extern uint midiOutGetNumDevs();'
+          "winmm in $([W.M]::midiInGetNumDevs()) out $([W.M]::midiOutGetNumDevs())"
+          Get-Process loopMIDI | Format-Table Id, MainWindowTitle, Responding
       - name: test
         shell: bash
         run: |
