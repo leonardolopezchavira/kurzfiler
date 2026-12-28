@@ -100,6 +100,24 @@ function example() {
   const [d] = await Promise.all([page.waitForEvent('download'), (async () => { await page.evaluate(() => { kf.run('saveAs'); }); await dialog('Save As'); await button('Continue'); })()]), saved = K.parseKRZ(fs.readFileSync(await d.path())).objects;
   ok('the file has the setups', [200, 201, 202].every(i => saved.get(K.makeHash(i, 39)) instanceof K.KSetup) && U.get(saved.get(K.makeHash(200, 39)), 2, 'modWheel') === 11 && saved.get(K.makeHash(201, 39)).name === 'Layer');
   await row('Bass & Glass').click(); await page.evaluate(() => kf.run('delete')); await page.waitForFunction(() => !kf.state.objects.has(KRZ.makeHash(200, 39))); ok('a setup is deleted without its programs', await page.evaluate(() => kf.state.objects.has(KRZ.makeHash(202, 36))));
+
+  // setups that are in the K2000
+  await page.evaluate(() => {
+    const put = (id, name, ids, ram) => { let s = K2U.newSetup(id, name, ids); if (id === 300) s = K2U.set(s, 0, 'effect', 58); k2000.put(135, id, name, s.data, ram); };
+    const rom = K2X.programBytes(K2P.newProgram(1, 'x')); for (let i = 1; i <= 100; i++) k2000.put(132, i, 'Built In ' + i, rom, false);
+    for (let i = 1; i <= 100; i++) put(i, 'Factory ' + i, [i], false);
+    put(200, 'Yours', [1, 2]); k2000.objects.delete('135.205'); k2000.objects.delete('135.201'); put(300, 'My Split', [350, 5, 777]); k2000.put(113, 300, 'My Room', [1, 2, 3, 4]);
+  });
+  const list = async () => { await page.evaluate(() => { kf.run('openFromSynth'); }); await dialog('Open from K2000'); await page.check('input[value=setups]'); await page.waitForFunction(() => /setups:/.test(document.querySelector('#ks-state').textContent)); };
+  await list(); ok('the K2000 shows its setups', await page.textContent('#ks-state') === '102 setups: 2 in the memory and 100 built in.' && !(await page.textContent('#ks-list')).includes('layer'), await page.textContent('#ks-state')); await page.click('#ks-all'); await shot('setup-6-from-k2000');
+  const writes = () => page.evaluate(() => k2000.log.filter(l => /WRITE|LOAD/.test(l)).length), written = await writes(); await button('Open');
+  await dialog('Save changes?').then(() => button("Don't Save")).catch(() => { }); await dialog('Some objects were not read'); ok('a program that is not there is told', (await page.textContent('#dlg-body')).includes('Program 777 is not in the K2000')); await button('OK');
+  const kinds = await page.evaluate(() => { const n = {}; for (const o of kf.state.objects.values()) n[o.typeName] = (n[o.typeName] || 0) + 1; return n; });
+  ok('all setups are open, with the programs and effects of the memory', kinds.Setup === 102 && kinds.Program === 1 && kinds.Effect === 1, kinds); ok('nothing was written to the K2000', await writes() === written); await shot('setup-7-backup');
+  const [d2] = await Promise.all([page.waitForEvent('download'), (async () => { await page.click('#tb-save'); await dialog('Save As'); await button('Continue'); })()]), backup = K.parseKRZ(fs.readFileSync(await d2.path())).objects, there = await inSynth(135, 300);
+  ok('the backup is a file for the K2000', d2.suggestedFilename() === 'From K2000.krz', d2.suggestedFilename()); ok('the backup has the same setups', [...backup.values()].filter(o => o instanceof K.KSetup).length === 102 && same([...backup.get(K.makeHash(300, 39)).data], there.data) && backup.get(K.makeHash(100, 39)).name === 'Factory 100' && backup.has(K.makeHash(350, 36)));
+  await list(); await page.selectOption('#ks-list', '200'); await page.click('#dlg-buttons .primary'); await page.waitForSelector('#ue-map .chosen'); ok('one setup opens in the editor', await val('name') === 'Yours'); await page.waitForFunction(() => !kf.live.busy());
+  await set('mix', 11); await page.evaluate(() => k2000.mayReplace.add('135.200')); await save(); await dialog('Save Setup to K2000'); ok('it can go back to its number', (await page.textContent('#dlg-body')).includes('The version that is in the K2000 now is lost')); await page.check('input[value=replace]'); await button('Save'); await toast('Saved as setup 200'); ok('with the change', (await inSynth(135, 200)).data[3] === 11, [await inSynth(135, 200), await get('mix')]);
   ok('no error in the console', !errors.length, errors);
   await browser.close(); console.log(fail ? fail + ' FAILED' : 'all setup editor tests passed'); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

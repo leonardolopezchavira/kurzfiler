@@ -396,6 +396,8 @@ body.editing .sidebar, body.editing .listpane, body.editing .inspector { display
 .ue-map .zone:not(.quiet) .sub { fill: var(--text); opacity: .8; }
 .ke-map .zone .row, .ke-map .zone:hover .row { fill: transparent; }
 .ke-map .zone.quiet .bar { fill: none; stroke: var(--edge); stroke-dasharray: 3 4; opacity: 1; }
+#ks-list option:checked { background: linear-gradient(var(--accent), var(--accent)); color: var(--on-accent); }
+.ks-what { display: flex; align-items: center; gap: 18px; margin-bottom: 10px; } .ks-what label { display: flex; align-items: center; gap: 6px; }
 .pe-item.off b { font-weight: 400; color: var(--muted); } .pe-item.on.off b { color: inherit; }
 .ue-warning { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; } .ue-warning[hidden] { display: none; }
 .ue-warning span { color: var(--muted); } .ue-warning.bad span { color: var(--danger); }

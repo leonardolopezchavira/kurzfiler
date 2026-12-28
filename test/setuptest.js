@@ -51,7 +51,7 @@ eq('a new setup has the values of the Basic Setup', hex(setup(200, 'x', [1]).dat
   const [f, s] = make(); f.put(T, 1, 'Basic Setup', a, false); f.put(T, 200, 'Yours', b);
   ok('a number that is in use is refused', /is "Yours"/.test(await error(s.sendObject(T, 200, 'Live', a))) && f.get(T, 200).name === 'Yours');
   eq('the first free number', await s.firstFree(200, T), 201); await s.sendObject(T, 201, 'Live', a); eq('a setup arrives', [f.get(T, 201).name, hex(f.get(T, 201).data)], ['Live', hex(a)]);
-  ok('another setup is not replaced', /not the one that KurzFiler saved/.test(await error(s.replaceObject(T, 200, 'Live', b, { name: 'Live', data: a }))) && f.get(T, 200).name === 'Yours');
+  ok('another setup is not replaced', /not the one that KurzFiler knows/.test(await error(s.replaceObject(T, 200, 'Live', b, { name: 'Live', data: a }))) && f.get(T, 200).name === 'Yours');
   f.mayReplace.add(T + '.201'); await s.replaceObject(T, 201, 'Live 2', b, { name: 'Live', data: a }); eq('its own setup is', [f.get(T, 201).name, hex(f.get(T, 201).data)], ['Live 2', hex(b)]);
   f.breakWrites = 201; f.breaks = 1; ok('after an error, the previous version comes back', /has its previous version again/.test(await error(s.replaceObject(T, 201, 'Live 3', a, { name: 'Live 2', data: b }))) && f.get(T, 201).name === 'Live 2' && hex(f.get(T, 201).data) === hex(b));
   f.breakWrites = 0; f.refuse = 5; ok('a full memory changes nothing', /memory of the K2000 is full/.test(await error(s.replaceObject(T, 201, 'Live 3', a, { name: 'Live 2', data: b }))) && f.get(T, 201).name === 'Live 2');

@@ -26,7 +26,7 @@
     let sounding = null, held = false, noteTimer = null, repeatTimer = null;
     let busy = '';                  // what is going on with the K2000 besides the live connection
     let origins = new Map();        // hash of a program in this document -> what the K2000 has: { id, name, inRam, data }
-    let setups = new Map();         // hash of a setup in this document -> what KurzFiler saved in the K2000: { id, name, data }
+    let setups = new Map();         // hash of a setup in this document -> what the K2000 has, if KurzFiler read it or saved it there: { id, name, data, read }
     let names = new Map();          // "type.id" -> name of a keymap or effect in the K2000 that this document uses
     const log = [];
     const addLog = t => { log.push(new Date().toLocaleTimeString('en-GB') + '  ' + t); if (log.length > 400) log.shift(); };
@@ -114,64 +114,113 @@
     // ---------------------------------------------------------------- programs that are in the K2000
     const FIRST_BANK = 2, LAST_BANK = 9;
     const layersOf = i => Math.max(1, Math.round((i.size - 48) / 224));
-    /** shows the programs in 200 to 999, and gives the chosen ones to the host */
+    /** shows the programs in 200 to 999 or the setups, and gives the chosen ones to the host */
     async function openFromSynth() {
-      let chosen = null;
+      let got = null;
       try {
-        chosen = await withSession('Reading programs from the K2000…', async s => {
-          const ids = await choose(s); if (!ids || !ids.length) return null;
+        got = await withSession('Reading from the K2000…', async s => {
+          const c = await choose(s); if (!c || !c.ids.length) return null;
+          if (c.what === 'setups') return progress('Reading from the K2000', (show, wanted) => readSetups(c.ids, c.all, s, show, wanted));
           const list = [];
-          for (const id of ids) {
-            busy = `Reading program ${id} (${list.length + 1} of ${ids.length})…`; render(); if (!host.program()) host.toast(busy);
-            const r = await s.loadProgram(id), p = new K.KProgram(K.makeHash(id, K.T_PROGRAM), r.name, null);
-            p.segs = r.segs;
-            if (!X.same(X.programBytes(p), r.data)) { addLog('Program ' + id + ' cannot be written back the same'); throw new Error('Program ' + id + ' has data that KurzFiler does not know, so it was not opened.'); }
-            const objects = [];
-            if (!P.whyNotEditable(p)) for (const [type, n] of needs(p, new Map())) { const i = await s.describe(type, n); if (i.size) objects.push([type + '.' + n, i.name.trimEnd()]); }
-            list.push({ program: p, origin: { id, name: r.name, inRam: r.inRam, data: r.data }, objects });
+          for (const id of c.ids) {
+            busy = `Reading program ${id} (${list.length + 1} of ${c.ids.length})…`; render(); if (!host.program()) host.toast(busy);
+            list.push(await readProgram(id, s));
           }
-          return list;
+          return { programs: list, setups: [], effects: [], left: [] };
         });
       } catch (e) { addLog(message(e)); return host.dialog('Could not read from the K2000', `<p>${esc(message(e))}</p>`, [{ label: 'OK', primary: true }]); }
-      if (!chosen || !await host.openPrograms(chosen.map(c => c.program))) return;
-      if (session && chosen.some(c => c.origin.id === session.slot)) stop(); // this copy is an original now
-      origins = new Map(chosen.map(c => [c.program.hash, c.origin])); names = new Map(chosen.flatMap(c => c.objects));
+      if (!got || !await host.openPrograms([...got.programs.map(c => c.program), ...got.setups.map(c => c.setup), ...got.effects])) return;
+      if (session && got.programs.some(c => c.origin.id === session.slot)) stop(); // this copy is an original now
+      origins = new Map(got.programs.map(c => [c.program.hash, c.origin])); names = new Map(got.programs.flatMap(c => c.objects)); setups = new Map(got.setups.map(c => [c.setup.hash, c.origin]));
       host.opened();
+      if (got.left.length) await host.dialog('Some objects were not read', `<p>The setups are open, but the file does not have these objects:</p>${list(got.left)}`, [{ label: 'OK', primary: true }]);
     }
-    /** the list of programs; it fills while the banks are read. Returns the chosen numbers. */
+    /** { program, origin, objects: the names of the keymaps and the effect that it uses there } */
+    async function readProgram(id, s) {
+      const r = await s.loadProgram(id), p = new K.KProgram(K.makeHash(id, K.T_PROGRAM), r.name, null);
+      p.segs = r.segs;
+      if (!X.same(X.programBytes(p), r.data)) { addLog('Program ' + id + ' cannot be written back the same'); throw new Error('Program ' + id + ' has data that KurzFiler does not know, so it was not opened.'); }
+      const objects = [];
+      if (!P.whyNotEditable(p)) for (const [type, n] of needs(p, new Map())) { const i = await s.describe(type, n); if (i.size) objects.push([type + '.' + n, i.name.trimEnd()]); }
+      return { program: p, origin: { id, name: r.name, inRam: r.inRam, data: r.data }, objects };
+    }
+    /** reads setups; with all, also their programs and effects from the memory. left: what could not be read. null after Cancel. */
+    async function readSetups(ids, all, s, show, wanted) {
+      const got = { programs: [], setups: [], effects: [], left: [] }, programs = new Set(), effects = new Set();
+      for (const id of ids) {
+        if (!wanted()) return null;
+        show(`Reading setup ${id} (${got.setups.length + 1} of ${ids.length})…`, got.setups.length / ids.length);
+        const o = await s.loadObject(X.TYPE.SETUP, id, true); if (!o) throw new Error('Setup ' + id + ' is not in the K2000 any more.');
+        const u = new K.KSetup(K.makeHash(id, K.T_SETUP), o.name, o.data);
+        got.setups.push({ setup: u, origin: { id, name: o.name, data: o.data, read: true } });
+        if (u.problem) continue;
+        for (const h of u.dependants()) programs.add(K.hashID(h));
+        const b = U.get(u, U.ALL, 'effect'); if (b) effects.add(b);
+      }
+      if (!all) return wanted() ? got : null;
+      const list = [...programs].sort((a, b) => a - b);
+      for (const [n, id] of list.entries()) {
+        if (!wanted()) return null;
+        show(`Reading program ${id} (${n + 1} of ${list.length})…`, n / list.length);
+        const i = await s.describe(X.TYPE.PROGRAM, id); if (i.size && !i.inRam) continue;
+        if (!i.size) { got.left.push(`Program ${id} is not in the K2000.`); continue; }
+        try { got.programs.push(await readProgram(id, s)); } catch (e) { if (s.stopped) throw e; addLog(message(e)); got.left.push(message(e)); }
+      }
+      for (const b of effects) {
+        if (!wanted()) return null;
+        const id = P.effectID(b); show(`Reading effect ${id}…`);
+        const o = await s.loadObject(X.TYPE.EFFECT, id); if (o && o.inRam) got.effects.push(O.effect(P.effectHash(b), o.name, o.data)); else if (!o) got.left.push(`Effect ${id} is not in the K2000.`);
+      }
+      return wanted() ? got : null;
+    }
+    /** the list of programs or setups; it fills while the banks are read. Returns { what, ids, all: true to read the programs of the setups too }. */
     async function choose(s) {
-      const all = []; let gone = false;
-      const answer = host.dialog('Open from K2000', `<input class="tf" type="search" id="ks-find" placeholder="Search by name or number" spellcheck="false" autocomplete="off" aria-label="Search">
-        <select multiple size="16" id="ks-list" aria-label="Programs in the K2000"></select><p class="hint" id="ks-state" role="status"></p>
-        <p class="hint">Hold ${F.keys('⌘')} to choose more than one. The programs open as a new document. Nothing changes in the K2000.</p>`,
-        [{ label: 'Cancel', cancel: true }, { label: 'Open', primary: true, collect: b => [...$('#ks-list', b).selectedOptions].map(o => +o.value) }], (b, d) => {
-          const list = $('#ks-list', b), find = $('#ks-find', b), open = $('#dlg-buttons .primary', d);
-          const sync = () => { open.disabled = !list.selectedOptions.length; };
+      const lists = { programs: [], setups: [] }, started = {}, status = {}; let gone = false, what = 'programs';
+      const answer = host.dialog('Open from K2000', `<div class="ks-what"><label><input type="radio" name="ks-what" value="programs" checked> Programs</label><label><input type="radio" name="ks-what" value="setups"> Setups</label><span class="tb-flex"></span><button class="btn small" type="button" id="ks-all">Select All</button></div>
+        <input class="tf" type="search" id="ks-find" placeholder="Search by name or number" spellcheck="false" autocomplete="off" aria-label="Search">
+        <select multiple size="16" id="ks-list" aria-label="Objects in the K2000"></select><p class="hint" id="ks-state" role="status"></p>
+        <label class="lv-check" id="ks-with" hidden><input type="checkbox" id="ks-programs" checked><span>Also read the programs and effects of these setups<small>Only those in the memory of the K2000. The built-in ones are always there.</small></span></label>
+        <p class="hint">Hold ${F.keys('⌘')} to choose more than one. They open as a new document. Nothing changes in the K2000.</p>`,
+        [{ label: 'Cancel', cancel: true }, { label: 'Open', primary: true, collect: b => ({ what, ids: [...$('#ks-list', b).selectedOptions].map(o => +o.value), all: $('#ks-programs', b).checked }) }], (b, d) => {
+          const list = $('#ks-list', b), find = $('#ks-find', b), open = $('#dlg-buttons .primary', d), text = $('#ks-state', b);
+          const sync = () => { open.disabled = !list.selectedOptions.length; $('#ks-all', b).disabled = !list.options.length; };
+          const note = i => {
+            if (what === 'setups') return i.inRam ? '' : '\u00a0\u00a0built in';
+            const n = layersOf(i), copy = cfg.saved && cfg.saved.id === i.id && cfg.saved.name === i.name;
+            return `\u00a0\u00a0${n} layer${n === 1 ? '' : 's'}${copy ? ' · copy made by KurzFiler' : i.inRam ? '' : ' · built in'}`;
+          };
           const show = () => {
             const q = find.value.trim().toLowerCase(), was = new Set([...list.selectedOptions].map(o => o.value)), top = list.scrollTop, banks = new Map();
-            for (const i of all) if (!q || i.name.toLowerCase().includes(q) || String(i.id).startsWith(q)) { const k = Math.floor(i.id / 100) * 100; banks.set(k, (banks.get(k) || []).concat(i)); }
-            list.innerHTML = [...banks].map(([k, l]) => `<optgroup label="${k} to ${k + 99}">${l.map(i => { const n = layersOf(i), copy = cfg.saved && cfg.saved.id === i.id && cfg.saved.name === i.name; return `<option value="${i.id}">${i.id}  ${esc(i.name.padEnd(16)).replace(/ /g, '\u00a0')}\u00a0\u00a0${n} layer${n === 1 ? '' : 's'}${copy ? ' · copy made by KurzFiler' : i.inRam ? '' : ' · built in'}</option>`; }).join('')}</optgroup>`).join('');
+            for (const i of lists[what]) if (!q || i.name.toLowerCase().includes(q) || String(i.id).startsWith(q)) { const k = Math.floor(i.id / 100) * 100; banks.set(k, (banks.get(k) || []).concat(i)); }
+            list.innerHTML = [...banks].map(([k, l]) => `<optgroup label="${k || 1} to ${k + 99}">${l.map(i => `<option value="${i.id}">${i.id}  ${esc(i.name.padEnd(16)).replace(/ /g, '\u00a0')}${note(i)}</option>`).join('')}</optgroup>`).join('');
             for (const o of list.options) o.selected = was.has(o.value);
             list.scrollTop = top; sync();
+            const [t, bad] = status[what] || ['', false]; text.textContent = t; text.classList.toggle('ks-error', bad);
           };
+          /** reads the numbers and names of one kind, one time */
+          const read = async kind => {
+            if (started[kind]) return; started[kind] = true;
+            const all = lists[kind], isSetups = kind === 'setups', say = (t, bad) => { status[kind] = [t, !!bad]; if (kind === what) show(); };
+            try {
+              for (let bank = isSetups ? 0 : FIRST_BANK; bank <= LAST_BANK && !gone; bank++) {
+                say(`Reading ${bank * 100 || 1} to ${bank * 100 + 99}…`);
+                const more = await s.list(isSetups ? X.TYPE.SETUP : X.TYPE.PROGRAM, bank); if (gone) return;
+                all.push(...more);
+              }
+              if (gone) return;
+              const own = all.filter(i => i.inRam).length;
+              say(isSetups ? `${all.length} setups: ${own} in the memory and ${all.length - own} built in.` : all.length ? all.length + ' programs in 200 to 999.' : 'The K2000 has no programs in 200 to 999.');
+            } catch (e) { if (!gone) say(message(e), true); }
+          };
+          for (const n of b.querySelectorAll('input[name=ks-what]')) n.addEventListener('change', () => { what = n.value; list.innerHTML = ''; $('#ks-with', b).hidden = what !== 'setups'; show(); read(what); });
+          $('#ks-all', b).addEventListener('click', () => { for (const o of list.options) o.selected = true; sync(); list.focus(); });
           find.addEventListener('input', show); list.addEventListener('change', sync);
           list.addEventListener('dblclick', e => { if (e.target.tagName === 'OPTION') open.click(); });
           list.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (!open.disabled) open.click(); } });
-          sync();
-          (async () => {
-            const text = $('#ks-state', b);
-            try {
-              for (let bank = FIRST_BANK; bank <= LAST_BANK && !gone; bank++) {
-                text.textContent = `Reading ${bank * 100} to ${bank * 100 + 99}…`;
-                const more = await s.list(X.TYPE.PROGRAM, bank); if (gone) return;
-                if (more.length) { all.push(...more); show(); }
-              }
-              if (!gone) text.textContent = all.length ? all.length + ' programs in 200 to 999.' : 'The K2000 has no programs in 200 to 999.';
-            } catch (e) { if (!gone) { text.textContent = message(e); text.classList.add('ks-error'); } }
-          })();
+          sync(); read(what);
         });
       const r = await answer; gone = true;
-      return Array.isArray(r) ? r : null;
+      return r && Array.isArray(r.ids) ? r : null;
     }
     /** asks where the program of the editor must go, and saves it there; true if it was saved */
     async function saveToSynth(p) {
@@ -277,11 +326,11 @@
           let r = await progress('Reading from the K2000', async (show, wanted) => { const x = await findForSetup(u, s, show); return wanted() ? x : null; }); if (!r) return false;
           const banks = new Map(), bankOf = b => { if (!banks.has(b)) banks.set(b, s.list(type, b)); return banks.get(b); };
           const free = await s.firstFree(Math.max(200, u.id), type) ?? await s.firstFree(200, type), last = setups.get(u.hash);
-          const there = !!last && (await bankOf(Math.floor(last.id / 100))).some(i => i.id === last.id && i.name === last.name && i.inRam);
+          const there = !!last && last.id >= 200 && (await bankOf(Math.floor(last.id / 100))).some(i => i.id === last.id && i.name === last.name && i.inRam);
           if (free === null && !there) throw new Error('The K2000 has no free setup number from 200 to 999.');
           const radio = (v, on, label, note) => `<label class="radio"><input type="radio" name="ks-to" value="${v}" ${on ? 'checked' : ''}><span><b>${label}</b><small>${note}</small></span></label>`;
           const to = await host.dialog('Save Setup to K2000', `<p>Where do you want to save <b>${esc(u.name)}</b>?</p>
-            ${there ? radio('replace', true, `Replace setup ${last.id} “${esc(last.name)}”`, 'KurzFiler saved this setup there before.') : ''}
+            ${there ? radio('replace', true, `Replace setup ${last.id} “${esc(last.name)}”`, last.read ? 'The version that is in the K2000 now is lost.' : 'KurzFiler saved this setup there before.') : ''}
             ${free === null ? '' : radio('new', !there, `To a new setup number <input class="tf" type="number" id="ks-id" min="200" max="${LAST_USER}" value="${free}" aria-label="Setup number">`, `<span id="ks-free" role="status">Setup ${free} is free.</span>`)}
             ${r.send.length ? `<p>The K2000 does not have ${r.send.length === 1 ? 'this program' : 'these programs'}. KurzFiler sends ${r.send.length === 1 ? 'it' : 'them'} to free numbers:</p>${list(r.send.map(p => p.id + ' ' + p.name))}` : ''}
             ${r.lacks.length ? '<p>The K2000 also needs keymaps, samples or effects. KurzFiler can send them in the next step.</p>' : ''}

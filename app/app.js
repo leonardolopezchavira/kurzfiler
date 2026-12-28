@@ -639,14 +639,15 @@
     // for a program of the library, the name of an object is not sufficient: many files have different objects with the same name
     changed: h => !!heard || state.first.get(h) !== state.objects.get(h), original: h => heard ? heard.objects.get(h) : state.first.get(h), waits: () => sampleEditor.isOpen(),
     objects: () => heard ? heard.objects : state.objects, label: () => heard ? heard.program.name.trim() || 'Program' : '', quiet: () => !!heard && heard.quiet, toast: (...a) => toast(...a), dialog: (...a) => dialog(...a),
-    /** programs that were read from the K2000 become a new document */
+    /** programs and setups that were read from the K2000 become a new document */
     async openPrograms(list) {
-      if (!await askSaveChanges('opening programs from the K2000')) return false;
+      if (!await askSaveChanges('opening objects from the K2000')) return false;
       resetDoc(new Map(list.map(p => [p.hash, p])), null, 'From K2000', 'raw'); state.synth = true;
       return true;
     },
     opened() {
-      const l = objList(); toast('Opened ' + (l.length === 1 ? 'program ' + l[0].id : l.length + ' programs') + ' from the K2000');
+      const l = objList(), one = objList().filter(o => o instanceof K.KSetup); toast('Opened ' + (l.length === 1 ? l[0].typeName.toLowerCase() + ' ' + l[0].id : countText(l)) + ' from the K2000');
+      if (one.length) { state.filter = 'all'; if (one.length > 1) return update(); select([one[0].hash]); return openSetup(one[0].hash); }
       if (l.length !== 1) return update();
       select([l[0].hash]); if (editor.open(l[0].hash)) update();
     },
@@ -805,7 +806,7 @@
     const progs = objs.filter(o => o instanceof K.KProgram);
     const kdfx = progs.filter(p => p.mode() > 3).length, k25 = progs.filter(p => p.mode() === 3).length;
     const longNames = objs.filter(o => o.name.length > 16).length;
-    const cur = state.format !== 'raw' ? state.format : (state.name ? formatForName(state.name) : 'krz');
+    const cur = state.format !== 'raw' ? state.format : (state.name && !state.synth ? formatForName(state.name) : 'krz');
     const opt = (k, label, note) => `<label class="radio"><input type="radio" name="fmt" value="${k}" ${cur === k || (cur === 'raw' && k === 'k26') ? 'checked' : ''}><span><b>${label}</b><small>${note}</small></span></label>`;
     return dialog(title, `<p>Which instrument should the file be made for?</p>
       ${opt('krz', 'K2000 (.krz)', (kdfx + k25 ? (kdfx + k25) + ' program' + (kdfx + k25 === 1 ? '' : 's') + ' will be reduced to K2000 features.' : 'All programs are already K2000 compatible.') + (longNames ? ' Names longer than 16 characters are shortened.' : ''))}
@@ -1178,7 +1179,7 @@
     help: {
       enabled: () => true, run: () => alertBox('KurzFiler Help', `<dl class="stat" style="grid-template-columns:auto 1fr">
         <dt>Open</dt><dd style="text-align:left">Open a .krz, .k25 or .k26 file. To join files, select more than one.</dd>
-        <dt>Open from K2000</dt><dd style="text-align:left">Shows the programs from 200 thru 999 in your K2000. Select one to edit it. Then click Save to K2000 to save it in the K2000 or in a file.</dd>
+        <dt>Open from K2000</dt><dd style="text-align:left">Shows the programs from 200 thru 999 in your K2000. Select one to edit it. Then click Save to K2000 to save it in the K2000 or in a file. To make a backup of your setups, click Setups, then Select All, then Open. Then click Save to File.</dd>
         <dt>Library</dt><dd style="text-align:left">Finds programs in all the Kurzweil files of a folder. Type a part of the name. KurzFiler shows what each program needs, and hides programs that your K2000 cannot play fully. Double-click a program to open its file. Double-click a folder on the left to see its subfolders. Click the star to add a program to your favorites. <b>Hear on K2000</b> plays the program and does not open its file. <b>Add to New File</b> puts programs from many files into one file.</dd>
         <dt>Save</dt><dd style="text-align:left">The Save button is at the top right. Click the arrow adjacent to it to see the other save functions.</dd>
         <dt>Import</dt><dd style="text-align:left">Adds WAV, AIFF or IFF audio as samples, or adds the objects of other Kurzweil files. The Fill Mode sets the numbers.</dd>

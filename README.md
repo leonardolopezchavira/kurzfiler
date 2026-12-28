@@ -14,7 +14,7 @@ KurzFiler can do these tasks:
 - Find a program in all the files of a folder, and put programs from different files into one file.
 - Show two files side by side, and copy programs, layers, keymaps and samples from one file to the other.
 - Send the program to a K2000 through MIDI while you edit it. Thus, you can hear each change.
-- Open programs from the memory of a K2000, edit them, and save them in the K2000 again.
+- Open programs and setups from the memory of a K2000, edit them, and save them in the K2000 again.
 - Send and receive the keymaps, samples and effect of a program through MIDI.
 
 The pictures and the key names in this document are for macOS. On Windows, there are these differences:
@@ -172,13 +172,20 @@ To make a setup:
 
 To save the setup in the K2000, click the arrow adjacent to the save button. Then click **Save to K2000**. If the K2000 does not have a program of the setup, KurzFiler sends it to a free number. KurzFiler can also send its keymaps, samples and effect. The setup in the K2000 uses these numbers, and your file does not change. To play the setup, push the SETUP button on the K2000 and select its number.
 
-KurzFiler does not replace the setups of the K2000. It replaces only a setup that it saved there while the file was open, and only if you did not change that setup on the K2000.
+KurzFiler can replace a setup of the K2000 only if it read or saved that setup while the file was open. The setup in the K2000 must also be the same as before. If the transfer has an error, KurzFiler writes the previous version again.
+
+To make a backup of the setups in your K2000:
+
+1. Click **Open from K2000**, and then click **Setups**.
+2. Click **Select All**, and then click **Open**. KurzFiler also reads the programs and effects that the setups use from the memory of the K2000.
+3. Click **Save to File**. KurzFiler can also add the keymaps and samples of the programs to the file.
+
+The list shows which setups are built in. You cannot lose these setups. Each memory bank of the K2000 has space for 100 setups, thus you can also save setups with the numbers 200 thru 999.
 
 When you copy a setup to a different file, its programs come with it. When you delete a setup, its programs stay in the file.
 
 The editor has these limits:
 
-- KurzFiler cannot open a setup from the memory of the K2000.
 - KurzFiler does not send each change to the K2000 while you edit a setup. Save the setup to hear it.
 - KurzFiler cannot edit the setups of the K2500 and the K2600. It keeps them as they are.
 

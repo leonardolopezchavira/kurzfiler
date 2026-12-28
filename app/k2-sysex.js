@@ -328,13 +328,13 @@
       return this._exclusive(async () => { await this._mustBeFree(type, id); await this._writeObject(type, id, name, data, check); });
     }
     /**
-     * Replaces an object that KurzFiler wrote before, but only if the K2000 still has it unchanged. original is
+     * Replaces an object that KurzFiler read or wrote before, but only if the K2000 still has it unchanged. original is
      * { name, data }. If the replacement goes wrong, the original is written back.
      */
     replaceObject(type, id, name, data, original) {
       return this._exclusive(async () => {
         const what = KIND[type] + ' ' + id, now = await this._loadObject(type, id);
-        if (!now || !now.inRam || now.name !== original.name || !same(now.data, original.data)) throw new LiveError(what + ' in the K2000 is not the one that KurzFiler saved. It was not replaced. Save to a new number instead.');
+        if (!now || !now.inRam || now.name !== original.name || !same(now.data, original.data)) throw new LiveError(what + ' in the K2000 is not the one that KurzFiler knows. It was not replaced. Save to a new number instead.');
         try { await this._writeObject(type, id, name, data, back => same(back, data)); }
         catch (e) {
           if (this.stopped) throw e;
