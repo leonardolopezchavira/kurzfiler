@@ -29,7 +29,7 @@ async function until(what, f, ms = 20000) { for (const end = Date.now() + ms; ;)
     await shot('1-file');
 
     // the same as a double-click in the Explorer: Windows finds KurzFiler through the file type
-    execFileSync('powershell', ['-NoProfile', '-Command', 'Start-Process -LiteralPath $env:KF_FILE'], { env: { ...process.env, KF_FILE: pads } });
+    execFileSync('powershell', ['-NoProfile', '-Command', 'Invoke-Item -LiteralPath $env:KF_FILE'], { env: { ...process.env, KF_FILE: pads } });
     await until('the file type opens KurzFiler', async () => await opened() === pads); ok('a double-click on a file opens it in the same window', !ended);
     await sleep(1500); eq('only one window', execFileSync('powershell', ['-NoProfile', '-Command', '@(Get-Process KurzFiler | Where-Object MainWindowHandle -ne 0).Count'], { encoding: 'utf8' }).trim(), '1');
 
