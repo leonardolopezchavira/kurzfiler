@@ -1,5 +1,6 @@
 """Builds KurzFiler.app (Apple Silicon) from the official Electron macOS arm64 runtime."""
 import json, os, time, plistlib, shutil, subprocess, zipfile, sys
+from app_files import copy_app
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ZIP = os.environ.get('ELECTRON_ZIP', ROOT + '/build/cache/electron-v39.2.7-darwin-arm64.zip')
@@ -20,10 +21,7 @@ for f in ['default_app.asar']:
     if os.path.exists(p): os.remove(p)
 os.remove(res + '/electron.icns')
 shutil.copy(ROOT + '/build/kurzfiler.icns', res + '/kurzfiler.icns')
-os.makedirs(res + '/app')
-for f in ['index.html', 'app.css', 'app.js', 'krz-core.js', 'k2-program.js', 'program-editor.js', 'k2-objects.js', 'k2-keymap.js', 'k2-sample.js', 'k2-copy.js', 'k2-library.js', 'library-scan.js', 'library-panel.js', 'keymap-editor.js', 'sample-editor.js', 'k2-sysex.js', 'live-panel.js', 'main.js', 'preload.js', 'package.json']:
-    shutil.copy(os.path.join(ROOT, 'app', f), res + '/app/' + f)
-shutil.copy(ROOT + '/LICENSE', res + '/app/LICENSE')
+copy_app(ROOT, res + '/app')
 
 doc_types = [{
     'CFBundleTypeName': 'Kurzweil K2000/K2500/K2600 File',

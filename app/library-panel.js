@@ -1,7 +1,7 @@
 /* KurzFiler for macOS — user interface of the library: programs of many files in one list. GPL v3 or later. */
 (function () {
   'use strict';
-  const L = window.K2L;
+  const L = window.K2L, F = window.KFP;
   const $ = (s, el) => (el || document).querySelector(s);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = n => n.toLocaleString('en-US'), count = (n, one) => num(n) + ' ' + one + (n === 1 ? '' : 's');
@@ -79,7 +79,7 @@
     // ---------------------------------------------------------------- drawing
     function render() {
       if (!shown) return;
-      $('#lib-folder').textContent = data ? data.folder.replace(/^\/(Users\/[^/]+\/)?/, '').split('/').join(' › ') : ''; $('#lib-folder').title = data ? data.folder : '';
+      $('#lib-folder').textContent = data ? F.parts(data.folder).join(' › ') : ''; $('#lib-folder').title = data ? data.folder : '';
       for (const b of host.toolbar.querySelectorAll('[data-lib]')) b.disabled = !!busy || (b.dataset.lib === 'scan' && !data);
       $('#lib-repeats', el).checked = set.hideRepeats; $('#lib-bad', el).checked = set.hideBad;
       const total = all.reduce((a, e) => a + (plays(e) ? 1 : 0), 0);
@@ -144,10 +144,10 @@
         <div class="lib-two"><button type="button" class="btn" id="lib-open" data-lib="open">Open</button><button type="button" class="btn" id="lib-add" data-lib="add">${n === null ? 'Add to New File' : 'Add to File'}</button></div>
         ${n === null ? '' : `<p class="hint lib-send">The new file has ${count(n, 'program')}. To see and save it, click <b>Objects</b>.</p>`}${why ? `<p class="lib-why">${ICONS[e.need]}<span>${why}</span></p>` : ''}
         <div class="card"><h4>${files.size === 1 ? 'File' : 'Found in ' + files.size + ' files'}</h4>${[...files].map(([f, id]) => `<button type="button" class="lib-file" data-lib-file="${esc(f)}" data-id="${id}" title="Open this file"><b>${esc(baseName(f))}</b><small>${esc(f.split('/').slice(0, -1).join(' › ') || 'Not in a subfolder')}</small></button>`).join('')}
-          <div class="actions"><button type="button" class="btn small" data-lib="show">Show in Finder</button></div></div>
+          <div class="actions"><button type="button" class="btn small" data-lib="show">${F.showFile}</button></div></div>
         <div class="card"><h4>Your tags</h4><div class="lib-tags">${m.tags.map(t => `<span class="lib-chip">${esc(t)}<button type="button" data-lib-untag="${esc(t)}" aria-label="Remove the tag ${esc(t)}" title="Remove">×</button></span>`).join('')}${tagging
           ? `<input class="tf" type="text" id="lib-tag" list="lib-taglist" maxlength="24" placeholder="New tag" aria-label="New tag" autocomplete="off" spellcheck="false"><datalist id="lib-taglist">${tagNames().filter(t => !m.tags.includes(t)).map(t => `<option value="${esc(t)}">`).join('')}</datalist>` : '<button type="button" class="btn small" id="lib-addtag" data-lib="tag">Add Tag</button>'}</div></div>
-        <div class="card"><h4>Your note</h4><textarea id="lib-note" class="tf" rows="3" maxlength="2000" placeholder="Write a note" aria-label="Your note">${esc(m.note)}</textarea><p class="hint">Tags and notes stay on this Mac. Your files do not change.</p></div>
+        <div class="card"><h4>Your note</h4><textarea id="lib-note" class="tf" rows="3" maxlength="2000" placeholder="Write a note" aria-label="Your note">${esc(m.note)}</textarea><p class="hint">Tags and notes stay on this ${F.computer}. Your files do not change.</p></div>
         ${near.length ? `<div class="card"><h4>More from ${esc(baseName(e.file))}</h4><ul class="linklist">${near.slice(0, 12).map(p => `<li><a tabindex="0" role="button" data-lib-near="${p.id}">${esc(p.name) || 'unnamed'}</a><span class="r">${p.id}</span></li>`).join('')}</ul>${near.length > 12 ? `<p class="hint">and ${count(near.length - 12, 'more program')}</p>` : ''}</div>` : ''}`;
     }
 
@@ -198,7 +198,7 @@
         else if (!quiet) host.toast('No new files');
       } catch (e) { busy = null; render(); host.toast('KurzFiler cannot read the folder ' + dir + '. Connect its disk, or select a different folder.', true); console.warn(e); }
     }
-    const abs = f => data.folder.replace(/\/$/, '') + '/' + f;
+    const abs = f => F.join(data.folder, f);
     const open = (f, id) => { if (!busy) return host.open(abs(f), id); host.toast('KurzFiler still reads your files.'); };
     const actions = {
       async choose() { const d = await disk.choose(); if (d) await scan(d); },

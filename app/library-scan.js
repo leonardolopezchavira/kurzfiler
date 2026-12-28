@@ -1,7 +1,9 @@
 // KurzFiler for macOS — reads the programs of all Kurzweil files in a folder, and keeps the results. Works in Node. GPL v3 or later.
 'use strict';
 const fs = require('fs'), path = require('path');
-const L = require('./k2-library.js');
+const L = require('./k2-library.js'), { writeFile } = require('./write-file.js');
+// names that start with a dot are hidden; the other two are folders of Windows on each disk (deleted files and system data)
+const SKIP = /^(\.|\$RECYCLE\.BIN$|System Volume Information$)/i;
 
 /** all Kurzweil files in a folder and its subfolders: [{ path: relative, with /, size, time }]. Hidden files and links are left out. */
 async function list(folder) {
@@ -10,7 +12,7 @@ async function list(folder) {
     const names = await fs.promises.readdir(dir, { withFileTypes: true });
     names.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
     for (const n of names) {
-      if (n.name.startsWith('.')) continue;
+      if (SKIP.test(n.name)) continue;
       const p = path.join(dir, n.name), r = rel ? rel + '/' + n.name : n.name;
       if (n.isDirectory()) { try { await walk(p, r); } catch (e) { out.push({ path: r, size: 0, time: 0, error: 'KurzFiler cannot read this folder: ' + (e.code || e.message) }); } }
       else if (n.isFile() && L.EXTENSIONS.test(n.name)) { try { const s = await fs.promises.stat(p); out.push({ path: r, size: s.size, time: s.mtimeMs }); } catch (e) { /* the file was removed at this moment */ } }
@@ -52,7 +54,7 @@ function load(file) {
 }
 function save(file, library) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file + '.tmp', JSON.stringify(library)); fs.renameSync(file + '.tmp', file);
+  writeFile(file, JSON.stringify(library));
 }
 /** what the user wrote about the sounds (see K2L.soundID). A damaged file is kept with a different name, because nothing else has this data. */
 function loadMarks(file) {

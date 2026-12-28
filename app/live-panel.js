@@ -1,7 +1,7 @@
 /* KurzFiler for macOS — the bar that connects the program editor and the keymap editor to a K2000 through MIDI. GPL v3 or later. */
 (function () {
   'use strict';
-  const K = window.KRZ, P = window.K2P, M = window.K2M, X = window.K2X, O = window.K2O;
+  const K = window.KRZ, P = window.K2P, M = window.K2M, X = window.K2X, O = window.K2O, F = window.KFP;
   const $ = (s, el) => (el || document).querySelector(s);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const KEY = 'kf-midi';
@@ -79,7 +79,7 @@
     /** opens the ports; false if the user did not choose them */
     async function connect() {
       await access();
-      if (!ports(midi.outputs).length || !ports(midi.inputs).length) throw new Error('No MIDI interface was found. Connect it, and then start again.');
+      if (!ports(midi.outputs).length || !ports(midi.inputs).length) throw new Error('No MIDI interface was found. Connect it, and then start again.' + (F.windows ? ' In Windows, only one program at a time can use a MIDI interface. If a different program uses it, close that program. Then close KurzFiler and open it again.' : ''));
       out = pick(midi.outputs, cfg.out); input = pick(midi.inputs, cfg.in);
       if (!out || !input) { if (!await settings()) return false; out = pick(midi.outputs, cfg.out); input = pick(midi.inputs, cfg.in); if (!out || !input) return false; }
       await Promise.all([out.open(), input.open()]);
@@ -142,7 +142,7 @@
       const all = []; let gone = false;
       const answer = host.dialog('Open from K2000', `<input class="tf" type="search" id="ks-find" placeholder="Search by name or number" spellcheck="false" autocomplete="off" aria-label="Search">
         <select multiple size="16" id="ks-list" aria-label="Programs in the K2000"></select><p class="hint" id="ks-state" role="status"></p>
-        <p class="hint">Hold ⌘ to choose more than one. The programs open as a new document. Nothing changes in the K2000.</p>`,
+        <p class="hint">Hold ${F.keys('⌘')} to choose more than one. The programs open as a new document. Nothing changes in the K2000.</p>`,
         [{ label: 'Cancel', cancel: true }, { label: 'Open', primary: true, collect: b => [...$('#ks-list', b).selectedOptions].map(o => +o.value) }], (b, d) => {
           const list = $('#ks-list', b), find = $('#ks-find', b), open = $('#dlg-buttons .primary', d);
           const sync = () => { open.disabled = !list.selectedOptions.length; };
@@ -188,7 +188,7 @@
           const to = await host.dialog(known.size ? 'Save Program' : 'Save to K2000', `<p>Where do you want to save <b>${esc(p.name)}</b>?</p>
             ${free === null ? '' : radio('new', true, `To a new program number <input class="tf" type="number" id="ks-id" min="200" max="999" value="${free}" aria-label="Program number">`, `<span id="ks-free" role="status">Program ${free} is free.</span> ` + (gone ? `Program ${origin.id}, where this program was, is not in the K2000 any more.` : origin ? `Program ${origin.id} stays as it is.` : 'Your other programs stay as they are.'))}
             ${replace ? radio('replace', free === null, `Replace program ${origin.id} “${esc(origin.name)}”`, 'The version that is in the K2000 now is lost. KurzFiler first sends a test copy to a free number from 999 down, and that copy stays there.') : ''}
-            ${known.size ? radio('file', free === null && !replace, 'To a .KRZ file on this Mac', 'The file has the program and its keymaps, samples and effect. You can use it on its own.') : ''}
+            ${known.size ? radio('file', free === null && !replace, 'To a .KRZ file on this ' + F.computer, 'The file has the program and its keymaps, samples and effect. You can use it on its own.') : ''}
             ${r.lacks.length ? '<p>The K2000 does not have all the keymaps, samples and effects of this program. KurzFiler can send them in the next step.</p>' : r.problems.length ? `<p class="ks-error">The program can sound wrong in the K2000:</p><ul>${r.problems.map(x => '<li>' + esc(x) + '</li>').join('')}</ul>` : ''}
             <p class="hint">The K2000 keeps programs in its battery memory. Save them to a disk there as a backup.</p>`,
             [{ label: 'Cancel', cancel: true }, { label: 'Save', primary: true, collect: b => { const c = $('input[name=ks-to]:checked', b).value; return { to: c, id: c === 'new' ? +$('#ks-id', b).value : 0 }; } }],
@@ -305,7 +305,7 @@
         const radio = (v, label, text) => `<label class="radio"><input type="radio" name="ks-from" value="${v}" ${v === on ? 'checked' : ''}><span><b>${label}</b><small>${text}</small></span></label>`;
         const from = await host.dialog('Where Are the Samples?', `${note ? `<p class="ks-error">${esc(note)}</p>` : ''}<p>The program uses ${left.length === 1 ? 'a sample' : left.length + ' samples'} (${bytesText(left.reduce((n, x) => n + 2 * framesOf(x), 0))}) from the sample memory of the K2000:</p>
           ${list(left.map(x => x.sample.id + ' ' + x.sample.name + ' · ' + bytesText(2 * framesOf(x))))}
-          ${radio('file', `Get ${them} from a .KRZ file on this Mac`, 'Select the file that you loaded into the K2000. This is quick, and the sound is exactly the same.')}
+          ${radio('file', `Get ${them} from a .KRZ file on this ${F.computer}`, 'Select the file that you loaded into the K2000. This is quick, and the sound is exactly the same.')}
           ${dumpable.length ? radio('synth', `Read ${them} from the K2000 through MIDI`, `This takes ${minutes(seconds)}. MIDI is slow, and the K2000 loses a very small part of the sound.${dumpable.length < left.length ? ` The K2000 cannot send ${left.length - dumpable.length} of them.` : ''}`) : ''}
           ${radio('none', left.length === 1 ? 'Save without this sample' : 'Save without these samples', `The parts of the program that use ${them} are silent if the K2000 does not have ${them} when you load the file.`)}`,
           [{ label: 'Cancel', cancel: true }, { label: 'Continue', primary: true, collect: b => $('input[name=ks-from]:checked', b).value }], b => $('input[name=ks-from]:checked', b).focus());

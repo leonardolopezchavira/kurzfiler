@@ -37,14 +37,14 @@ html { accent-color: var(--accent-line); } /* check boxes and radio buttons */
 :focus-visible { outline-color: var(--accent-line); }
 ::selection { background: var(--accent); color: var(--on-accent); }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
-  font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; overflow: hidden; }
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; overflow: hidden; }
 button { font: inherit; color: inherit; }
 svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .app { display: grid; grid-template-rows: auto auto 1fr auto; height: 100vh; }
 
 /* top bar */
 .toolbar { display: flex; align-items: center; gap: 8px; padding: 0 24px; height: 56px; background: var(--side); border-bottom: 1px solid var(--line); -webkit-app-region: drag; min-width: 0; }
-body.native .toolbar { padding-left: 88px; }
+body.native.mac .toolbar { padding-left: 88px; } /* the window buttons of macOS */
 .toolbar button, .toolbar input, .savebox { -webkit-app-region: no-drag; }
 .toolbar .btn { flex: none; white-space: nowrap; }
 .tb-list, .tb-edit, .tb-keymap, .tb-sample { display: flex; align-items: center; gap: 8px; flex: none; }
@@ -103,12 +103,12 @@ body:not(.editing) .tb-edit, body.keymapping .tb-edit, body:not(.keymapping) .tb
 .typelist li.on { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .typelist .n { margin-left: auto; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 .typelist li.on .n { color: inherit; }
-.mark { flex: none; display: inline-block; width: 18px; height: 18px; border: 1px solid var(--edge); border-radius: 4px; font: 12px/16px "SF Mono", ui-monospace, Menlo, monospace; text-align: center; color: var(--muted); }
+.mark { flex: none; display: inline-block; width: 18px; height: 18px; border: 1px solid var(--edge); border-radius: 4px; font: 12px/16px "SF Mono", ui-monospace, Menlo, Consolas, monospace; text-align: center; color: var(--muted); }
 .typelist li.on .mark { border-color: var(--lcd-text); color: var(--lcd-text); }
 .fillbox { text-align: left; background: var(--pane) var(--arrow) right 10px center no-repeat; border: 1px solid var(--line); border-radius: 6px; height: 32px; padding: 0 26px 0 10px; width: 100%; }
 .fillbox:hover { border-color: var(--accent-line); }
 .side-spacer { flex: 1; min-height: 14px; }
-.lcd { background: var(--lcd-bg); color: var(--lcd-text); border-radius: 6px; padding: 12px 14px; font: 13px/22px "SF Mono", ui-monospace, Menlo, monospace; }
+.lcd { background: var(--lcd-bg); color: var(--lcd-text); border-radius: 6px; padding: 12px 14px; font: 13px/22px "SF Mono", ui-monospace, Menlo, Consolas, monospace; }
 .lcd-row { display: flex; justify-content: space-between; gap: 8px; }
 .lcd-row span { color: var(--lcd-dim); }
 .lcd-row b { font-weight: 500; white-space: nowrap; }
@@ -334,7 +334,7 @@ body.editing .sidebar, body.editing .listpane, body.editing .inspector { display
 #pe-alg { width: 64px; } #pe-fn { width: 176px; }
 /* the signal goes through the blocks along one line of light */
 .pe-chain { display: flex; gap: 28px; margin-bottom: 14px; }
-.pe-block { position: relative; min-width: 0; min-height: 60px; border: 1px solid var(--edge); border-radius: 6px; background: var(--pane); color: var(--text); padding: 6px; text-align: center; font: 13px/18px "SF Mono", ui-monospace, Menlo, monospace; }
+.pe-block { position: relative; min-width: 0; min-height: 60px; border: 1px solid var(--edge); border-radius: 6px; background: var(--pane); color: var(--text); padding: 6px; text-align: center; font: 13px/18px "SF Mono", ui-monospace, Menlo, Consolas, monospace; }
 .pe-block + .pe-block::before { content: ""; position: absolute; right: calc(100% + 1px); width: 28px; top: 50%; height: 2px; margin-top: -1px; background: var(--accent-line); box-shadow: 0 0 8px var(--accent-line); }
 .pe-block small { display: block; font-size: 12px; }
 .pe-block b { font-weight: 400; overflow-wrap: anywhere; }
@@ -417,10 +417,10 @@ body.editing .sidebar, body.editing .listpane, body.editing .inspector { display
 .lv-check input { margin: 3px 0 0; }
 .lv-check small { display: block; color: var(--faint); font-size: 12px; }
 .lv-log summary { color: var(--muted); font-size: 12px; }
-.lv-log textarea { width: 100%; margin-top: 6px; font: 12px/1.45 "SF Mono", ui-monospace, Menlo, monospace; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
+.lv-log textarea { width: 100%; margin-top: 6px; font: 12px/1.45 "SF Mono", ui-monospace, Menlo, Consolas, monospace; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
 
 /* programs that are in the K2000 */
-#ks-list { width: 100%; margin: 8px 0 4px; font: 13px/1.5 "SF Mono", ui-monospace, Menlo, monospace; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; }
+#ks-list { width: 100%; margin: 8px 0 4px; font: 13px/1.5 "SF Mono", ui-monospace, Menlo, Consolas, monospace; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; }
 #ks-list optgroup { color: var(--muted); font-style: normal; }
 #ks-list option { color: var(--text); padding: 1px 4px; }
 #ks-find { width: 100%; }
@@ -437,7 +437,7 @@ body.editing .sidebar, body.editing .listpane, body.editing .inspector { display
 .se-mark[hidden] { display: none; }
 .se-mark::before { content: ""; position: absolute; left: 5px; top: 0; bottom: 0; width: 1.5px; background: var(--dot); }
 .se-mark.loop::before, .se-mark.alt::before { background: var(--accent-line); } .se-mark.alt::before { background: repeating-linear-gradient(var(--accent-line) 0 4px, transparent 4px 8px); }
-.se-mark b { position: absolute; left: 6px; min-width: 20px; height: 20px; font: 600 12px/20px "SF Mono", ui-monospace, Menlo, monospace; text-align: center; background: var(--accent); color: var(--on-accent); border-radius: 0 4px 4px 0; }
+.se-mark b { position: absolute; left: 6px; min-width: 20px; height: 20px; font: 600 12px/20px "SF Mono", ui-monospace, Menlo, Consolas, monospace; text-align: center; background: var(--accent); color: var(--on-accent); border-radius: 0 4px 4px 0; }
 .se-mark.left b { left: auto; right: 5px; border-radius: 4px 0 0 4px; }
 .se-mark.start b { top: 0; } .se-mark.alt b { top: 24px; } .se-mark.loop b { bottom: 0; } .se-mark.end b { bottom: 24px; }
 .se-mark:hover b, .se-mark:focus-visible b { box-shadow: 0 0 0 2px var(--accent-line); }
