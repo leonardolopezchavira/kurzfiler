@@ -1,4 +1,4 @@
-KurzFiler for macOS 2.8.0 (Apple Silicon)
+KurzFiler for macOS 2.9.0 (Apple Silicon)
 =========================================
 
 REQUIREMENTS
@@ -47,6 +47,12 @@ PROGRAM EDITOR (K2000 ONLY)
 - To edit a program, double-click it. Drag a slider, or type a value and
   push the Return key.
 
+SETUP EDITOR (K2000 ONLY)
+A setup plays a maximum of three programs at the same time.
+- To make a setup, select one, two or three programs. Then select
+  Object > New Setup.
+- To edit a setup, double-click it.
+
 CONNECTION TO A K2000
 CAUTION: SAVE THE DATA IN THE K2000 MEMORY TO A DISK BEFORE YOU USE THESE
 FUNCTIONS. KURZFILER WRITES DATA TO THIS MEMORY.
@@ -66,6 +72,8 @@ connectors of the K2000. Then set the K2000 to Program mode.
   effect of the program.
 - To save a program from a file in the K2000, click the arrow adjacent to
   Save to File. Then click Save to K2000.
+- To make a backup of the setups in the K2000, click Open from K2000. Click
+  Setups, click Select All, and then click Open. Then click Save to File.
 
 LICENSE
 This program is free software under the GNU GPL v3 or a later version.
