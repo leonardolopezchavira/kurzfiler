@@ -186,7 +186,21 @@ const count = (k, w) => k.log.filter(x => x.startsWith(w)).length;
   let r = await bad(f => { f.silent = true; }, 'does not answer'); ok('no answer is reported', !r, r);
   r = await bad(f => { f.refuse = 5; }, 'full'); ok('full memory is reported', !r, r);
   r = await bad(f => { f.damage = true; }, 'not the same'); ok('a program that comes back different stops the connection', !r, r);
-  r = await bad(f => { for (let i = 900; i < 1000; i++) f.put(132, i, 'x', bytes); }, 'no free program number'); ok('no free number is reported', !r, r);
+  r = await bad(f => { for (let i = 200; i < 1000; i++) f.put(132, i, 'x', bytes); }, 'no free program number'); ok('no free number is reported', !r, r);
+
+  { // a K2000 with the Orchestral and Contemporary ROMs: 600 to 999 are built in, 200 to 599 are free
+    const roms = () => { const f = new Fake(); for (let i = 600; i < 1000; i++) for (const t of [132, 133]) f.put(t, i, 'ROM ' + i, bytes, false); return f; };
+    const untouched = f => { for (let i = 600; i < 1000; i++) for (const t of [132, 133]) { const o = f.get(t, i); if (o.ram || o.name !== 'ROM ' + i || !X.same(o.data, bytes)) return false; } return true; };
+    const f = roms(); f.put(132, 599, 'Mine', bytes); f.put(133, 599, 'Mine', bytes); f.put(133, 598, 'Mine too', bytes);
+    let c = connect(f); c.follow(p.name, bytes); await settled(c);
+    ok('with full ROM banks, the copy goes to a free number below 600', c.slot === 598 && c.last()[0] === 'ready' && X.same(f.full(132, 598), bytes), [c.slot, c.last()]);
+    ok('and so does the copy of a keymap', await c.findKeymapSlot() === 597, c.keymapSlot);
+    ok('built-in and own objects are untouched', untouched(f) && f.get(132, 599).name === 'Mine' && f.get(133, 599).name === 'Mine' && f.get(133, 598).name === 'Mine too');
+    const sv = c.stored.pop(); c.stop(); f.log.length = 0; c = connect(f, { saved: sv }); c.follow(p.name, bytes); await settled(c);
+    ok('the copy below 600 is found again at once', c.slot === 598 && !f.log.some(l => /^DIR 132 (?!598)/.test(l)), [c.slot, f.log]); c.stop();
+    const g = roms(); for (let i = 200; i < 600; i++) g.put(132, i, 'Mine', bytes); g.objects.delete('132.750');
+    c = connect(g); c.follow(p.name, bytes); await settled(c); ok('the last free number between built-in programs is used', c.slot === 750 && c.last()[0] === 'ready', [c.slot, c.last()]); c.stop();
+  }
   console.log(fail ? fail + ' failed' : 'all live tests passed');
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

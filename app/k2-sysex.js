@@ -167,7 +167,11 @@
   }
 
   // ---------------------------------------------------------------- session
-  const FIRST_SLOT = 999, LAST_SLOT = 900;
+  // Where a copy can go, in the order of the search. With the Orchestral and Contemporary ROMs, 600 to 999 are full of
+  // built-in programs and 200 to 599 are free, so those come before the rest of the ROM banks: each number takes 20 ms.
+  const SLOT_RANGES = [[999, 900], [599, 200], [899, 600]];
+  const slots = function* () { for (const [from, to] of SLOT_RANGES) for (let id = from; id >= to; id--) yield id; };
+  const isSlot = id => SLOT_RANGES.some(([from, to]) => id <= from && id >= to);
   const KEYMAP_COPY = 'KurzFiler Edit'; // the name of the copy of a keymap. No keymap of a file is looked for under it.
   const MAX_SPAN = 16;            // larger changes are sent as a whole program, so that the K2000 never has half of one
   const WHOLE = 1024, PART = 256; // programs over 1024 bytes are read back in parts of 256 bytes
@@ -461,34 +465,38 @@
     async _findSlot() {
       this._status('searching');
       const s = this.o.saved;
-      if (s && s.id >= LAST_SLOT && s.id <= FIRST_SLOT) {
+      if (s && isSlot(s.id)) {
         const i = await this._dir(TYPE.PROGRAM, s.id);
         if (i.size && i.inRam && i.name.trimEnd() === s.name) {
           const r = await this._program(s.id, i);
           if (r && r.ok && same(r.data, Uint8Array.from(s.data))) { this.info = i; this._log('Using program ' + s.id + ' again; it still holds the last copy.'); return s.id; }
         }
       }
-      for (let id = FIRST_SLOT; id >= LAST_SLOT; id--) {
+      for (const id of slots()) {
         const i = await this._dir(TYPE.PROGRAM, id);
         if (this.stopped) throw new LiveError('stopped');
         if (!i.size) { this._log('Program ' + id + ' is free.'); return id; }
       }
-      throw new LiveError('The K2000 has no free program number from ' + LAST_SLOT + ' to ' + FIRST_SLOT + '. Delete a program there that you do not need.');
+      throw new LiveError('The K2000 has no free program number from 200 to 999. Delete a program there that you do not need.');
     }
     /** the number for the copy of the keymap that is edited: the one of the last time if it still has that copy, or a free one */
     findKeymapSlot() {
       return this._exclusive(async () => {
         if (this.keymapSlot !== null) return this.keymapSlot;
-        const s = this.o.savedKeymap, type = TYPE.KEYMAP, used = new Set((await this._list(type, 9)).map(i => i.id));
-        if (s && s.id >= LAST_SLOT && s.id <= FIRST_SLOT && used.has(s.id)) {
+        const s = this.o.savedKeymap, type = TYPE.KEYMAP;
+        if (s && isSlot(s.id)) {
           const i = await this._dir(type, s.id);
           if (i.size && i.inRam && i.name.trimEnd() === KEYMAP_COPY) {
             const data = Uint8Array.from(s.data), there = await this._loadObject(type, s.id);
             if (there && O.sameKeymapData(data, there.data)) { this._log('Using keymap ' + s.id + ' again; it still holds the last copy.'); this.keymapInfo = i; this.keymapHave = data; return this.keymapSlot = s.id; }
           }
         }
-        for (let id = FIRST_SLOT; id >= LAST_SLOT; id--) if (!used.has(id) && !(await this._dir(type, id)).size) { this._log('Keymap ' + id + ' is free.'); return this.keymapSlot = id; }
-        throw new LiveError('The K2000 has no free keymap number from ' + LAST_SLOT + ' to ' + FIRST_SLOT + '. Delete a keymap there that you do not need.');
+        let bank = null, used = null;
+        for (const id of slots()) {
+          if (bank !== Math.floor(id / 100)) { bank = Math.floor(id / 100); used = new Set((await this._list(type, bank)).map(i => i.id)); }
+          if (!used.has(id) && !(await this._dir(type, id)).size) { this._log('Keymap ' + id + ' is free.'); return this.keymapSlot = id; }
+        }
+        throw new LiveError('The K2000 has no free keymap number from 200 to 999. Delete a keymap there that you do not need.');
       });
     }
     /** makes the copy of the keymap the same as the wanted one: 'same', 'changed' or 'blocked' */
@@ -625,5 +633,5 @@
     }
   }
 
-  return { MSG, TYPE, NAK, FIRST_SLOT, LAST_SLOT, KEYMAP_COPY, LiveError, asciiName, dir, dirBank, readObject, dump, load, write, parse, selectProgram, parseDump, dumpSeconds, MAX_DUMP, programBytes, fileSegments, changedSpan, same, Session };
+  return { MSG, TYPE, NAK, KEYMAP_COPY, LiveError, asciiName, dir, dirBank, readObject, dump, load, write, parse, selectProgram, parseDump, dumpSeconds, MAX_DUMP, programBytes, fileSegments, changedSpan, same, Session };
 });

@@ -97,7 +97,7 @@ More than one program can use the same keymap. The list on the left shows these 
 
 If the keymap is not in your file, KurzFiler can read it from the K2000. If it is a ROM keymap, KurzFiler makes a copy with a new number.
 
-When you click **Hear on K2000**, KurzFiler sends a copy of the keymap with the name `KurzFiler Edit`. The copy gets the highest free number from 900 thru 999. When you save the program in the K2000, KurzFiler sends the changed keymap to a free number. It does not replace the initial keymap.
+When you click **Hear on K2000**, KurzFiler sends a copy of the keymap with the name `KurzFiler Edit`. The copy gets the highest free number from 900 thru 999. If these numbers are all in use, it gets the highest free number from 200 thru 599, and then from 600 thru 899. When you save the program in the K2000, KurzFiler sends the changed keymap to a free number. It does not replace the initial keymap.
 
 The editor has these limits:
 
@@ -243,7 +243,7 @@ You must have a MIDI interface. Connect it to the **MIDI In** and **MIDI Out** c
 
 KurzFiler finds each keymap and effect in the K2000 by its name. It does not change the numbers in your file.
 
-KurzFiler makes a copy of the program in the K2000. The copy gets the highest free number from 900 thru 999. KurzFiler selects this copy on the MIDI channel and sends each change to it. It does not change your other programs, and it does not delete objects. When you click **Stop**, the copy stays in the K2000.
+KurzFiler makes a copy of the program in the K2000. The copy gets the highest free number from 900 thru 999. If these numbers are all in use, it gets the highest free number from 200 thru 599, and then from 600 thru 899. Thus KurzFiler also operates with a K2000 that has the Orchestral and Contemporary ROMs, which fill 600 thru 999. KurzFiler selects this copy on the MIDI channel and sends each change to it. It does not change your other programs, and it does not delete objects. When you click **Stop**, the copy stays in the K2000.
 
 - **Play after each change** plays a short note each time that you change a parameter.
 - **MIDI Settings** shows the MIDI interface, the MIDI channel, the SysEx ID and a list of the MIDI messages.
@@ -291,7 +291,7 @@ To save a program from a file in the K2000, click the arrow adjacent to **Save t
 When you replace a program, KurzFiler does these steps:
 
 1. It compares the program in the K2000 with the program that you opened. If they are different, KurzFiler does not replace the program.
-2. It sends a test copy of the new version to the highest free number from 900 thru 999. Then it reads the copy to make sure that it is correct. The copy stays in the K2000.
+2. It sends a test copy of the new version to a free number, usually the highest one from 900 thru 999. Then it reads the copy to make sure that it is correct. The copy stays in the K2000.
 3. It replaces the program and reads it again. If there is an error, KurzFiler writes the initial program to the K2000 again.
 
 To get the initial program back, undo your changes and replace the program again. You can do this until you open a different file.
