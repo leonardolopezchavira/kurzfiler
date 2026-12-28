@@ -2,7 +2,7 @@
 import os, shutil
 
 FILES = ['index.html', 'app.css', 'app.js', 'platform.js', 'krz-core.js', 'k2-program.js', 'program-editor.js', 'k2-objects.js', 'k2-keymap.js',
-         'k2-sample.js', 'k2-copy.js', 'k2-library.js', 'library-scan.js', 'write-file.js', 'library-panel.js', 'keymap-editor.js', 'sample-editor.js',
+         'k2-sample.js', 'k2-copy.js', 'k2-library.js', 'library-scan.js', 'write-file.js', 'library-panel.js', 'keymap-editor.js', 'sample-editor.js', 'k2-setup.js', 'setup-editor.js',
          'k2-sysex.js', 'live-panel.js', 'main.js', 'preload.js', 'package.json']
 
 def copy_app(root, dest):

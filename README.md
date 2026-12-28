@@ -1,6 +1,6 @@
 # KurzFiler for macOS and Windows
 
-KurzFiler is a file manager for the **Kurzweil K2000, K2500 and K2600** instruments. It is a new version of the original KurzFiler. It operates on Mac computers with Apple Silicon and on Windows computers. It does not use Java. It also has editors for K2000 programs, keymaps and samples, and a library that finds the programs in your files.
+KurzFiler is a file manager for the **Kurzweil K2000, K2500 and K2600** instruments. It is a new version of the original KurzFiler. It operates on Mac computers with Apple Silicon and on Windows computers. It does not use Java. It also has editors for K2000 programs, keymaps, samples and setups, and a library that finds the programs in your files.
 
 KurzFiler can do these tasks:
 
@@ -10,6 +10,7 @@ KurzFiler can do these tasks:
 - Make and edit K2000 programs.
 - Make and edit keymaps.
 - Change the start, the loop and the end of samples.
+- Make and edit K2000 setups, with a maximum of three programs on the keyboard.
 - Find a program in all the files of a folder, and put programs from different files into one file.
 - Show two files side by side, and copy programs, layers, keymaps and samples from one file to the other.
 - Send the program to a K2000 through MIDI while you edit it. Thus, you can hear each change.
@@ -148,6 +149,41 @@ The editor has these limits:
 
 This function is new. We did a test of the start, the loop and the end on a Mac. We used only a simulated K2000 for the other tests.
 
+### Setup editor
+
+A setup plays a maximum of three programs at the same time. Each program is in a zone, which has its own keys. Double-click a setup to open it.
+
+![The setup editor shows three zones above a keyboard](docs/screenshot-setup-editor.png)
+
+To make a setup:
+
+1. Select one, two or three programs in the list. To select more than one, hold the Command key.
+2. Select **Object > New Setup**. Each program gets a zone with the full keyboard.
+3. Drag the edges of the zones to make a split.
+
+- Click a zone to select it. Then select its program. The list shows the programs of the file and the ROM programs 1 thru 199 of the K2000.
+- To set the keys of a zone, drag its edges, drag across the keyboard, or type the low key and the high key.
+- Give each program its own MIDI channel. The K2000 plays only one program on each channel. If two programs use the same channel, KurzFiler shows a message.
+- Set **Mode** to **Off** to stop a zone. The other modes play the K2000, a different instrument at its MIDI Out, or both.
+- Change the volume, the transposition, the pitch bend and the six controllers of each zone.
+- The effect and its mix are for all three zones.
+- Click **Edit Program** to edit the program of the zone. Push Esc to go back to the setup.
+- You can undo each change.
+
+To save the setup in the K2000, click the arrow adjacent to the save button. Then click **Save to K2000**. If the K2000 does not have a program of the setup, KurzFiler sends it to a free number. KurzFiler can also send its keymaps, samples and effect. The setup in the K2000 uses these numbers, and your file does not change. To play the setup, push the SETUP button on the K2000 and select its number.
+
+KurzFiler does not replace the setups of the K2000. It replaces only a setup that it saved there while the file was open, and only if you did not change that setup on the K2000.
+
+When you copy a setup to a different file, its programs come with it. When you delete a setup, its programs stay in the file.
+
+The editor has these limits:
+
+- KurzFiler cannot open a setup from the memory of the K2000.
+- KurzFiler does not send each change to the K2000 while you edit a setup. Save the setup to hear it.
+- KurzFiler cannot edit the setups of the K2500 and the K2600. It keeps them as they are.
+
+This function is new. We used only a simulated K2000 for the tests.
+
 ### Two files side by side
 
 You can open two files at the same time. Then you can copy objects from one file to the other.
@@ -175,7 +211,7 @@ A line at the top shows the active file. This is the file that you clicked last.
 This function has these limits:
 
 - If a program uses a keymap that is not in its file, KurzFiler shows a message. It cannot copy that keymap.
-- Setups, songs and QA banks keep their initial program numbers.
+- Songs, QA banks and the setups of the K2500 and K2600 keep their initial program numbers.
 - KurzFiler does not copy the KDFX studio of a K2500 or K2600 program.
 - You can copy layers only between K2000 programs.
 
@@ -384,6 +420,8 @@ To install a new version, do the same procedure again. To remove KurzFiler, open
 | `app/keymap-editor.js` | The user interface of the keymap editor. |
 | `app/k2-sample.js` | The points of a sample and the zero crossings. It operates in Node and in a web browser. |
 | `app/sample-editor.js` | The user interface of the sample editor. |
+| `app/k2-setup.js` | The parameters of K2000 setups and the names of the ROM programs. It operates in Node and in a web browser. |
+| `app/setup-editor.js` | The user interface of the setup editor. |
 | `app/k2-library.js` | Finds what each program needs, and finds the programs that are the same. It operates in Node and in a web browser. |
 | `app/library-scan.js` | Reads the programs of all the files in a folder and keeps the results. |
 | `app/library-panel.js` | The user interface of the library. |
@@ -432,7 +470,7 @@ To start the application from the source code, install Electron. Then type `elec
 
 The tests compare the results of this application with the results of the original KurzFiler. The test harness `test/Ref.java` operates the original KurzFiler classes without a user interface. The script `difftest.js` compares their output with the output of this application. Where possible, it compares the files byte by byte.
 
-Sixteen tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `keymaptest.js` does tests of the keymap functions. `keymapeditortest.js` operates the keymap editor in a web browser. `copytest.js` does tests of the copy function. `twofilestest.js` operates two files side by side in a web browser. `sampletest.js` does tests of the sample functions. `sampleeditortest.js` operates the sample editor in a web browser. `librarytest.js` does tests of the library functions. `librarypaneltest.js` operates the library in a web browser. `platformtest.js` does tests of the differences between macOS and Windows. `windowstest.js` operates the installed application on a Windows computer. `livetest.js`, `livepaneltest.js`, `synthtest.js` and `sendtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
+Eighteen tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `keymaptest.js` does tests of the keymap functions. `keymapeditortest.js` operates the keymap editor in a web browser. `copytest.js` does tests of the copy function. `twofilestest.js` operates two files side by side in a web browser. `sampletest.js` does tests of the sample functions. `sampleeditortest.js` operates the sample editor in a web browser. `setuptest.js` does tests of the setup functions. `setupeditortest.js` operates the setup editor in a web browser. `librarytest.js` does tests of the library functions. `librarypaneltest.js` operates the library in a web browser. `platformtest.js` does tests of the differences between macOS and Windows. `windowstest.js` operates the installed application on a Windows computer. `livetest.js`, `livepaneltest.js`, `synthtest.js` and `sendtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
 
 ```sh
 node test/programtest.js
@@ -440,12 +478,14 @@ node test/livetest.js
 node test/keymaptest.js
 node test/copytest.js
 node test/sampletest.js
+node test/setuptest.js
 node test/librarytest.js
 node test/platformtest.js
 node test/editortest.js    # Playwright for Node is necessary
 node test/keymapeditortest.js # Playwright for Node is necessary
 node test/twofilestest.js  # Playwright for Node is necessary
 node test/sampleeditortest.js # Playwright for Node is necessary
+node test/setupeditortest.js # Playwright for Node is necessary
 node test/librarypaneltest.js # Playwright for Node is necessary
 node test/livepaneltest.js # Playwright for Node is necessary
 node test/synthtest.js     # Playwright for Node is necessary
@@ -502,7 +542,7 @@ We made this application different from the original KurzFiler. These are the di
 - **KurzFiler keeps names from `.k26` files that are longer than 16 characters.** KurzFiler makes these names shorter only when you save a file for the K2000.
 - **Compact Keymap keeps the object numbers. It does not mix mono samples and stereo samples.** The original KurzFiler used sample ID 1000 for each new sample.
 - **When you delete an object with its dependants, KurzFiler removes only the keymaps and samples that no other object uses.**
-- **Fill mode changes only the numbers of programs, keymaps and samples.** Setups and studios keep their numbers.
+- **Fill mode changes only the numbers of programs, keymaps and samples.** Setups and studios keep their numbers. A K2000 setup gets the new numbers of its programs.
 
 ## License and credits
 

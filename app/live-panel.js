@@ -1,7 +1,7 @@
 /* KurzFiler for macOS — the bar that connects the program editor and the keymap editor to a K2000 through MIDI. GPL v3 or later. */
 (function () {
   'use strict';
-  const K = window.KRZ, P = window.K2P, M = window.K2M, X = window.K2X, O = window.K2O, F = window.KFP;
+  const K = window.KRZ, P = window.K2P, M = window.K2M, U = window.K2U, X = window.K2X, O = window.K2O, F = window.KFP;
   const $ = (s, el) => (el || document).querySelector(s);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const KEY = 'kf-midi';
@@ -26,6 +26,7 @@
     let sounding = null, held = false, noteTimer = null, repeatTimer = null;
     let busy = '';                  // what is going on with the K2000 besides the live connection
     let origins = new Map();        // hash of a program in this document -> what the K2000 has: { id, name, inRam, data }
+    let setups = new Map();         // hash of a setup in this document -> what KurzFiler saved in the K2000: { id, name, data }
     let names = new Map();          // "type.id" -> name of a keymap or effect in the K2000 that this document uses
     const log = [];
     const addLog = t => { log.push(new Date().toLocaleTimeString('en-GB') + '  ' + t); if (log.length > 400) log.shift(); };
@@ -232,6 +233,96 @@
         const more = await gather([p]); return !!more && host.saveFile(p, more);
       }
     }
+    // ---------------------------------------------------------------- setups
+    const LAST_USER = 999;
+    /**
+     * Finds the programs and the effect of a setup in the K2000: { places: "type.id" -> id there, send: the programs of the file
+     * that are not there, lacks: the keymaps and effects that must be sent before them, problems }. A program is only the same if
+     * all its data is the same, apart from the numbers of its keymaps and its effect.
+     */
+    async function findForSetup(u, s, show) {
+      const at = new Map(), send = [], lacks = new Map(), problems = [], lists = new Map(), objects = host.objects();
+      for (const id of U.programs(u)) {
+        const p = objects.get(K.makeHash(id, K.T_PROGRAM)); show(`Looking for program ${id}…`);
+        if (!p) { if (!(await s.describe(X.TYPE.PROGRAM, id)).size) problems.push(`Program ${id} is not in this file and not in the K2000.`); continue; }
+        const why = P.whyNotEditable(p); if (why) { problems.push(`KurzFiler cannot send program ${id} (${p.name}). ${why}`); continue; }
+        const r = await find(needs(p), s), data = X.programBytes(moved(p, r.found)), name = X.asciiName(p.name) || 'KurzFiler'; let there = null;
+        if (!r.lacks.length) {
+          const all = (await everywhere(X.TYPE.PROGRAM, s, lists)).filter(i => i.inRam && i.name === name && Math.abs(i.size - data.length) <= 2);
+          all.sort((a, b) => (b.id === id) - (a.id === id) || a.id - b.id);
+          for (const i of all) if (!isScratch(i, s) && X.same((await s.loadProgram(i.id)).data, data)) { there = i.id; break; }
+        }
+        if (there !== null) { at.set(X.TYPE.PROGRAM + '.' + id, there); continue; }
+        send.push(p); for (const o of r.lacks) lacks.set(o.hash, o);
+        if (!r.lacks.length) problems.push(...r.problems);
+      }
+      const b = U.get(u, U.ALL, 'effect'), own = b ? objects.get(P.effectHash(b)) : null;
+      const r = await find(b ? [[X.TYPE.EFFECT, P.effectID(b), 'Effect', own ? X.asciiName(own.name) : null]] : [], s); for (const [k, v] of r.found) at.set(k, v);
+      for (const o of r.lacks) lacks.set(o.hash, o); if (!r.lacks.length) problems.push(...r.problems);
+      return { at, send, lacks: [...lacks.values()], problems: [...new Set(problems)] };
+    }
+    /** true for the copy that KurzFiler changes while the user edits. A setup must not use it. */
+    const isScratch = (i, s) => i.id === s.slot || (!!cfg.saved && cfg.saved.id === i.id && cfg.saved.name === i.name);
+    /** the setup with the numbers that its programs and its effect have in the K2000. The file keeps its own numbers. */
+    function setupFor(u, at) {
+      for (const z of U.zones) { const to = U.isLocal(u, z) && at.get(X.TYPE.PROGRAM + '.' + U.get(u, z, 'program')); if (to) u = U.set(u, z, 'program', to); }
+      const b = U.get(u, U.ALL, 'effect'), to = b && at.get(X.TYPE.EFFECT + '.' + P.effectID(b));
+      return to ? U.set(u, U.ALL, 'effect', effectByte(to)) : u;
+    }
+    /** asks for the number of a setup, and saves it there with the programs that the K2000 does not have; true if it was saved */
+    async function saveSetup(u) {
+      const type = X.TYPE.SETUP;
+      try {
+        return !!await withSession('Looking for the programs of the setup…', async s => {
+          let r = await progress('Reading from the K2000', async (show, wanted) => { const x = await findForSetup(u, s, show); return wanted() ? x : null; }); if (!r) return false;
+          const banks = new Map(), bankOf = b => { if (!banks.has(b)) banks.set(b, s.list(type, b)); return banks.get(b); };
+          const free = await s.firstFree(Math.max(200, u.id), type) ?? await s.firstFree(200, type), last = setups.get(u.hash);
+          const there = !!last && (await bankOf(Math.floor(last.id / 100))).some(i => i.id === last.id && i.name === last.name && i.inRam);
+          if (free === null && !there) throw new Error('The K2000 has no free setup number from 200 to 999.');
+          const radio = (v, on, label, note) => `<label class="radio"><input type="radio" name="ks-to" value="${v}" ${on ? 'checked' : ''}><span><b>${label}</b><small>${note}</small></span></label>`;
+          const to = await host.dialog('Save Setup to K2000', `<p>Where do you want to save <b>${esc(u.name)}</b>?</p>
+            ${there ? radio('replace', true, `Replace setup ${last.id} “${esc(last.name)}”`, 'KurzFiler saved this setup there before.') : ''}
+            ${free === null ? '' : radio('new', !there, `To a new setup number <input class="tf" type="number" id="ks-id" min="200" max="${LAST_USER}" value="${free}" aria-label="Setup number">`, `<span id="ks-free" role="status">Setup ${free} is free.</span>`)}
+            ${r.send.length ? `<p>The K2000 does not have ${r.send.length === 1 ? 'this program' : 'these programs'}. KurzFiler sends ${r.send.length === 1 ? 'it' : 'them'} to free numbers:</p>${list(r.send.map(p => p.id + ' ' + p.name))}` : ''}
+            ${r.lacks.length ? '<p>The K2000 also needs keymaps, samples or effects. KurzFiler can send them in the next step.</p>' : ''}
+            ${r.problems.length ? `<p class="ks-error">The setup can sound wrong in the K2000:</p>${list(r.problems)}` : ''}
+            <p class="hint">Your other setups and programs in the K2000 stay as they are.</p>`,
+            [{ label: 'Cancel', cancel: true }, { label: 'Save', primary: true, collect: b => { const c = $('input[name=ks-to]:checked', b).value; return { to: c, id: c === 'new' ? +$('#ks-id', b).value : last.id }; } }],
+            (b, d) => {
+              const n = $('#ks-id', b), save = $('#dlg-buttons .primary', d);
+              /** Save is off while the chosen number is not free */
+              const check = async () => {
+                const id = +n.value, isNew = () => $('input[value=new]', b).checked, t = $('#ks-free', b), valid = Number.isInteger(id) && id >= 200 && id <= LAST_USER; let used = null;
+                save.disabled = isNew();
+                if (valid) { t.textContent = `Checking ${id}…`; try { used = (await bankOf(Math.floor(id / 100))).find(i => i.id === id); } catch (e) { return; } }
+                if (!t.isConnected || +n.value !== id) return; // a newer check is on its way
+                t.textContent = !valid ? 'Type a number from 200 to 999.' : used ? `Setup ${id} is in use: “${used.name}”. Choose another number.` : `Setup ${id} is free.`;
+                t.classList.toggle('ks-error', !valid || !!used); save.disabled = isNew() && (!valid || !!used);
+              };
+              if (n) { n.addEventListener('focus', () => { $('input[value=new]', b).checked = true; }); n.addEventListener('input', check); n.addEventListener('focus', check); for (const x of b.querySelectorAll('input[name=ks-to]')) x.addEventListener('change', check); }
+              const c = $('input[name=ks-to]:checked', b); if (c) c.focus();
+            });
+          if (!to) return false;
+          if (!(Number.isInteger(to.id) && to.id >= 200 && to.id <= LAST_USER)) throw new Error('The setup number must be 200 to 999.');
+          if (r.lacks.length && await sendLacks(r.lacks, s) === null) return false;
+          for (const p of r.send) {
+            busy = `Saving program ${p.id} in the K2000. Do not switch it off…`; render();
+            const x = await find(needs(p), s), data = X.programBytes(moved(p, x.found)), id = await s.firstFree(Math.max(200, p.id)) ?? await s.firstFree(200);
+            if (id === null) throw new Error('The K2000 has no free program number from 200 to 999.');
+            await s.saveProgram(id, p.name, data, null);
+            r.at.set(X.TYPE.PROGRAM + '.' + p.id, id); addLog(`Program ${p.id} of the file is ${id} in the K2000`);
+          }
+          if (r.lacks.some(o => typeOf(o) === X.TYPE.EFFECT)) { const b = U.get(u, U.ALL, 'effect'), own = host.objects().get(P.effectHash(b)); if (own) for (const [k, v] of (await find([[X.TYPE.EFFECT, P.effectID(b), 'Effect', X.asciiName(own.name)]], s)).found) r.at.set(k, v); }
+          busy = `Saving setup ${to.id} in the K2000. Do not switch it off…`; render();
+          const data = setupFor(u, r.at).data.slice(), name = X.asciiName(u.name) || 'KurzFiler';
+          if (to.to === 'replace') await s.replaceObject(type, to.id, name, data, last); else await s.sendObject(type, to.id, name, data);
+          setups.set(u.hash, { id: to.id, name, data });
+          host.toast(`Saved as setup ${to.id}. On the K2000, push SETUP and select ${to.id}.`);
+          return true;
+        });
+      } catch (e) { addLog(message(e)); await host.dialog('Not saved in the K2000', `<p>${esc(message(e))}</p>`, [{ label: 'OK', cancel: true, primary: true }]); return false; }
+    }
+
     // ---------------------------------------------------------------- what a file needs besides the programs
     /** a window that stays open while something runs. fn(show) can change its text; wanted() is false after Cancel. */
     async function progress(title, fn) {
@@ -363,11 +454,11 @@
       } catch (e) { addLog(message(e)); await host.dialog('Could not read from the K2000', `<p>${esc(message(e))}</p>`, [{ label: 'OK', primary: true }]); return null; }
     }
     /** another document was opened, or its objects got other numbers */
-    function forget() { origins = new Map(); names = new Map(); sentTo.clear(); sentSounds.clear(); declined.clear(); heard.clear(); edited = null; placed = new Map(); }
+    function forget() { origins = new Map(); setups = new Map(); names = new Map(); sentTo.clear(); sentSounds.clear(); declined.clear(); heard.clear(); edited = null; placed = new Map(); }
 
     /** what belongs to this document, for the time when another document is the active one */
-    const keep = () => ({ origins, names, sentTo: [...sentTo], sentSounds: [...sentSounds] });
-    function use(kept) { forget(); if (kept) { origins = kept.origins; names = kept.names; for (const [k, v] of kept.sentTo) sentTo.set(k, v); for (const [k, v] of kept.sentSounds) sentSounds.set(k, v); } }
+    const keep = () => ({ origins, setups, names, sentTo: [...sentTo], sentSounds: [...sentSounds] });
+    function use(kept) { forget(); if (kept) { origins = kept.origins; setups = kept.setups; names = kept.names; for (const [k, v] of kept.sentTo) sentTo.set(k, v); for (const [k, v] of kept.sentSounds) sentSounds.set(k, v); } }
 
     function stop() {
       if (!session) return;
@@ -727,6 +818,6 @@
     function again() { if (!session) return; declined.clear(); checked = null; last = null; follow(); }
     window.addEventListener('pagehide', () => { if (session) stop(); });
 
-    return { follow, again, browses: () => !!session && cfg.browse, toggle, settings, isOn, render, openFromSynth, saveToSynth, readKeymap, play, gather, isInSynth, fromSynth: () => origins.size > 0, forget, keep, use, busy: () => !!busy, nameOf: (type, id) => names.get(type + '.' + id), log: () => log.slice() };
+    return { follow, again, browses: () => !!session && cfg.browse, toggle, settings, isOn, render, openFromSynth, saveToSynth, saveSetup, readKeymap, play, gather, isInSynth, fromSynth: () => origins.size > 0, forget, keep, use, busy: () => !!busy, nameOf: (type, id) => names.get(type + '.' + id), log: () => log.slice() };
   };
 })();

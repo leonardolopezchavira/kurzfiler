@@ -95,7 +95,9 @@ function buildMenu() {
         { type: 'separator' }, { label: 'Program', enabled: false },
         cmd('Edit Program', 'editProgram', 'CmdOrCtrl+P'), cmd('New Program', 'newProgram', 'Shift+CmdOrCtrl+N'), cmd('Duplicate Program', 'duplicateProgram'),
         cmd('Hear on K2000', 'live', 'CmdOrCtrl+L'), cmd('MIDI Settings…', 'midiSettings'),
-        cmd('New Drumset…', 'newDrumset'), cmd('New Instrument…', 'newInstrument')
+        cmd('New Drumset…', 'newDrumset'), cmd('New Instrument…', 'newInstrument'),
+        { type: 'separator' }, { label: 'Setup', enabled: false },
+        cmd('Edit Setup', 'editSetup', 'CmdOrCtrl+U'), cmd('New Setup', 'newSetup'), cmd('Duplicate Setup', 'duplicateSetup')
       ]
     },
     mac ? { role: 'windowMenu' } : { label: 'O&ptions', submenu: [cmd('Fill Mode…', 'fillMode', 'Ctrl+,')] },

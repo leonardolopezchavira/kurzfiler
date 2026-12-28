@@ -52,6 +52,7 @@
       this.badPackets = 0; this.log = []; this.notes = []; this.selected = 1; this.bank = 0;
       this.ram = new Uint16Array(400000); this.ramAt = 0x400000; this.ramNext = 0x400000 + 5000; this.freeObjects = 700; this.loading = null; this.badAcks = 0; // sample memory
       this.editing = null; this.silent = false; this.refuse = null; this.dropNext = 0; this.damage = false; this.largest = Infinity; this.noBanks = false; this.breakWrites = 0;
+      this.mayReplace = new Set(); // "type.id" of objects that the test lets KurzFiler write over
     }
     put(type, id, name, data, ram) { this.objects.set(type + '.' + id, { name, data: Uint8Array.from(data), ram: ram !== false }); }
     get(type, id) { return this.objects.get(type + '.' + id); }
@@ -102,7 +103,7 @@
         if (d.length !== n3(9)) throw new Error('size');
         if (this.damage || (this.breakWrites === id && this.breaks-- > 0)) d[4] ^= 1;
         // Only a program, the copy of a keymap that is edited, or the sample that a dump just made, may be written over. The rest must go to free numbers.
-        if (type !== 132 && o && !(type === 134 && o.name === 'New Sample') && !(type === 133 && o.name === 'KurzFiler Edit')) throw new Error('WRITE over ' + type + ' ' + id);
+        if (type !== 132 && o && !(type === 134 && o.name === 'New Sample') && !(type === 133 && o.name === 'KurzFiler Edit') && !this.mayReplace.has(type + '.' + id)) throw new Error('WRITE over ' + type + ' ' + id);
         if (type === 113 && (id < 200 || id % 100 > 9)) return nak([0, 0, 0], size, 3);
         if (type === 134) for (let i = 0; i <= (d[2] << 8 | d[3]); i++) if (d[13 + 32 * i] & 0x40) throw new Error('a sample in memory with the flag of a file');
         this.put(type, id, nm, type === 132 ? pack(d) : type === 133 && d[3] === 0x17 ? (() => { throw new Error('expanded keymap: the simulator cannot pack it'); })() : d); return out(2, [...head, 0, 0, 0, ...size]);

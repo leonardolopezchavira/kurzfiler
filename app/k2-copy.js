@@ -11,24 +11,28 @@
 })(typeof self !== 'undefined' ? self : this, function (K, P) {
   'use strict';
   const FX = P.SEG.FX, EFFECT_AT = 1;                      // the segment of a program with the number of its effect, and where it is there
-  const isProgram = o => o instanceof K.KProgram;
+  const isProgram = o => o instanceof K.KProgram, isSetup = o => o instanceof K.KSetup;
+  const SETUP_EFFECT = 2;                                  // where the number of the effect is in a setup
 
-  /** hash of the effect of a program, or null */
+  /** hash of the effect of a program or a setup, or null */
   function effectOf(p) {
+    if (isSetup(p)) return p.problem || !p.data[SETUP_EFFECT] ? null : P.effectHash(p.data[SETUP_EFFECT]);
+    if (!isProgram(p)) return null;
     const s = p.problem ? null : p.segs.find(x => x.tag === FX), b = s ? s.data[EFFECT_AT] : 0;
     return b ? P.effectHash(b) : null;
   }
-  /** the hashes of all objects that an object uses. The effect of a program is one of them. */
+  /** the hashes of all objects that an object uses. The effect of a program or a setup is one of them. */
   function uses(o) {
-    const e = isProgram(o) ? effectOf(o) : null;
+    const e = effectOf(o);
     return e === null ? o.dependants() : [...o.dependants(), e];
   }
   /** the same object with other numbers for the objects that it uses. links: old hash -> new hash */
   function relink(o, links) {
     if (![...uses(o)].some(h => links.has(h))) return o;
     if (o.problem) throw new Error('Program ' + o.id + ' "' + o.name + '" has data that KurzFiler does not know. Its keymaps need new numbers in the other file, so it cannot be copied.');
-    const e = isProgram(o) ? effectOf(o) : null, n = o.withLinks(links);
+    const e = effectOf(o), n = o.withLinks(links);
     if (e === null || !links.has(e)) return n;
+    if (isSetup(o)) { const data = n.data.slice(); data[SETUP_EFFECT] = links.get(e) & 255; return n.withData(data); }
     return n.withSegs(n.segs.map(s => { if (s.tag !== FX) return s; const data = s.data.slice(); data[EFFECT_AT] = links.get(e) & 255; return { tag: s.tag, data }; }));
   }
   /** true if the K2000 has this object in its ROM */
@@ -67,7 +71,7 @@
     for (let b = lo; b <= hi; b++) yield (h & 0xff00) | b;
   }
 
-  const ORDER = [K.T_EFFECT, K.T_SAMPLE, K.T_KEYMAP, K.T_PROGRAM];
+  const ORDER = [K.T_EFFECT, K.T_SAMPLE, K.T_KEYMAP, K.T_PROGRAM, K.T_SETUP];
   const rank = h => { const i = ORDER.indexOf(K.hashType(h)); return i < 0 ? ORDER.length : i; };
 
   /**

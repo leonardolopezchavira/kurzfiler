@@ -6,8 +6,8 @@
  * Samples come through the MIDI Sample Dump Standard, which the K2000 also has (chapter 29).
  *
  * Safety: this file has no messages that delete or move objects. Session writes only to a number that was free, or
- * that still holds the copy it wrote there before. The one exception is saveProgram with an original: the user asked
- * to replace that program. While a keymap is edited, its copy has a number of its own under the same rule. A sample dump to a number that is in use would replace the sample, so sendSample makes
+ * that still holds the copy it wrote there before. The exceptions are saveProgram with an original and replaceObject: the user
+ * asked to replace that object, and the K2000 must still have it unchanged. While a keymap is edited, its copy has a number of its own under the same rule. A sample dump to a number that is in use would replace the sample, so sendSample makes
  * sure that the number is free.
  */
 (function (root, factory) {
@@ -17,8 +17,8 @@
   'use strict';
   const { KEYMAP_HEAD, keymapSize } = O;
   const MSG = { DUMP: 0, LOAD: 1, DACK: 2, DNAK: 3, DIR: 4, INFO: 5, WRITE: 9, READ: 10, DIRBANK: 12, ENDOFBANK: 13, MEMORY: 18, MEMORYREPLY: 19 };
-  const TYPE = { PROGRAM: 132, KEYMAP: 133, SAMPLE: 134, EFFECT: 113 };
-  const KIND = { 132: 'Program', 133: 'Keymap', 134: 'Sample', 113: 'Effect' };
+  const TYPE = { PROGRAM: 132, KEYMAP: 133, SAMPLE: 134, SETUP: 135, EFFECT: 113 };
+  const KIND = { 132: 'Program', 133: 'Keymap', 134: 'Sample', 135: 'Setup', 113: 'Effect' };
   const NAK = { EDITED: 1, CHECKSUM: 2, RANGE: 3, NOT_FOUND: 4, FULL: 5 };
 
   // ---------------------------------------------------------------- messages
@@ -318,7 +318,7 @@
         if (this.stopped) throw new LiveError('stopped');
         if (!r || r.code !== NAK.CHECKSUM) break;
       }
-      if (r && r.msg === MSG.DNAK) throw new LiveError(r.code === NAK.FULL ? 'The program memory of the K2000 is full.' : 'The K2000 refused ' + what.toLowerCase() + ' (code ' + r.code + ').');
+      if (r && r.msg === MSG.DNAK) throw new LiveError(r.code === NAK.FULL ? 'The program memory of the K2000 is full.' : r.code === NAK.EDITED ? 'The K2000 has ' + what.toLowerCase() + ' open in its own editor. Push EXIT there, and then save again.' : 'The K2000 refused ' + what.toLowerCase() + ' (code ' + r.code + ').');
       const back = await this._loadObject(type, id), good = !!back && back.inRam && back.name === asciiName(name) && check(back.data);
       this._log(what + (good ? ' is the same as sent' : ' is NOT the same as sent' + (back && back.data ? ': ' + differences(data, back.data) : '')));
       if (!good) throw new LiveError(what + ' did not arrive complete in the K2000. Delete it there, and then try again.');
@@ -326,6 +326,25 @@
     /** writes a keymap or an effect to a free number. data is the form of a file, which is also the form in memory. */
     sendObject(type, id, name, data, check = back => startsWith(back, data)) {
       return this._exclusive(async () => { await this._mustBeFree(type, id); await this._writeObject(type, id, name, data, check); });
+    }
+    /**
+     * Replaces an object that KurzFiler wrote before, but only if the K2000 still has it unchanged. original is
+     * { name, data }. If the replacement goes wrong, the original is written back.
+     */
+    replaceObject(type, id, name, data, original) {
+      return this._exclusive(async () => {
+        const what = KIND[type] + ' ' + id, now = await this._loadObject(type, id);
+        if (!now || !now.inRam || now.name !== original.name || !same(now.data, original.data)) throw new LiveError(what + ' in the K2000 is not the one that KurzFiler saved. It was not replaced. Save to a new number instead.');
+        try { await this._writeObject(type, id, name, data, back => same(back, data)); }
+        catch (e) {
+          if (this.stopped) throw e;
+          let kept = null; try { kept = await this._loadObject(type, id); } catch (x) { this._log(x.message); }
+          let back = !!kept && kept.name === original.name && !!kept.data && same(kept.data, original.data);
+          if (back) throw e; // the K2000 did not take the new version
+          try { await this._writeObject(type, id, original.name, original.data, d => same(d, original.data)); back = true; } catch (x) { this._log(x.message); }
+          throw new LiveError(back ? 'The new version did not arrive complete in the K2000. ' + what + ' has its previous version again.' : what + ' may be incomplete. Check it on the K2000.');
+        }
+      });
     }
     /**
      * Sends a sample to a free number. The K2000 makes a sample with one header from a sample dump. All the data goes there
