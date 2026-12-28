@@ -25,7 +25,7 @@ async function until(what, f, ms = 20000) { for (const end = Date.now() + ms; ;)
     await page.setViewportSize({ width: 1360, height: 800 }); // the screen of the test computer is small
     await until('the file opens', async () => await opened() === top); ok('opens the file of the command line', true);
     ok('the title shows the file', /^Top\.krz – KurzFiler$/.test(windowTitle()), windowTitle());
-    eq('shortcuts have the names of Windows', await page.getAttribute('[data-cmd=openFromSynth]', 'title'), 'Open programs that are in your K2000 (Ctrl+Shift+O)');
+    eq('shortcuts have the names of Windows', await page.getAttribute('[data-cmd=openFromSynth]', 'title'), 'Open programs and setups that are in your K2000 (Ctrl+Shift+O)');
     ok('no space for the window buttons of macOS', await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.toolbar')).paddingLeft)) < 30);
     await shot('1-file');
 
