@@ -59,7 +59,7 @@
     async function start() {
       if (!host.program()) return;
       if (!cfg.accepted) {
-        const r = await host.dialog('Hear Changes on the K2000', `<p>KurzFiler copies the program that you edit to a free program number in your K2000, from 999 down. Each change goes to that copy, so you can play it while you edit.</p>
+        const r = await host.dialog('Hear Changes on the K2000', `<p>KurzFiler copies the program that you edit to a free program number in your K2000. It does not use a number that has a program, also not a built-in one. Each change goes to that copy, so you can play it while you edit.</p>
           <p>Your other programs are not changed. The copy stays in the K2000 when you stop.</p>
           <p><b>Before the first time, save the memory of your K2000 to a disk.</b></p>
           <p class="hint">On the K2000, go to Program mode and stay out of its program editor. If your K2000 does not have the keymaps, samples and effect of the program, KurzFiler can send them.</p>`,
