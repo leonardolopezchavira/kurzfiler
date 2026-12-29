@@ -177,7 +177,7 @@ void Machine::run(uint64_t clocks) {
     target_ += clocks;
     double unheard[8];
     while (clock_ < target_) {
-        while (sampleDue()) { if (quiet) ++made_; else makeSample(unheard); }
+        while (sampleDue()) { if (quiet) { ++made_; fx.pass(); } else makeSample(unheard); }
         step();
     }
 }

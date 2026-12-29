@@ -14,6 +14,8 @@ public:
     void counterOn(bool on) { counterOn_ = on; }  // port 1 bit 4
     bool irq() const { return counterOn_ && atEnd(); }
     void sample(double in, double out[2]);  // one of 33,333 a second, full scale 1
+    void pass();     // the time of a sample, without its arithmetic
+    void silence();  // empties the delay memory
     const uint16_t* bank(int n) const { return &microcode_[std::size_t(n) * 256]; }
 
 private:

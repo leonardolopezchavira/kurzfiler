@@ -2,7 +2,7 @@
 
 This folder contains the source code of the sound engine of KurzFiler. The engine is the K2000 of [K2000 Reborn](https://github.com/rommix0/kurzweil-k2000-reborn), version 1.2.0 (commit c51952d).
 
-- `src` is the `src` folder of K2000 Reborn. We changed only `src/k2/machine.h` and `src/k2/machine.cpp`. The changes let KurzFiler put samples directly into the sample memory, and let the K2000 operate without sound while KurzFiler loads objects. We did not include the two files of the test format, `harte_format.h` and `harte_format.cpp`.
+- `src` is the `src` folder of K2000 Reborn. We changed only `src/k2/machine.h`, `src/k2/machine.cpp`, and the files `fx` and `fx_dsp` in `src/fx`. The changes let KurzFiler put samples directly into the sample memory, and let the K2000 operate without sound while KurzFiler loads objects. During that time, the processor of the effects unit continues to operate. If it stops, it does not receive all the data from the K2000, and the subsequent sounds have an incorrect effect. We did not include the two files of the test format, `harte_format.h` and `harte_format.cpp`.
 - `api.cpp` gives the functions of the engine to JavaScript.
 - `build.sh` compiles the engine to `app/k2.wasm`. Install [Emscripten](https://emscripten.org) first.
 
