@@ -341,12 +341,14 @@ Put all the files in one folder. Subfolders are permitted. If a necessary file i
 
 Do these steps:
 
-1. Open a program, a keymap or a setup, or select a program in the library.
+1. Select a program in the list of objects or in the library. As an alternative, open a program, a keymap or a setup.
 2. Click **Hear on Mac**. On Windows, click **Hear on Computer**.
 3. The first time, click **Select Folder** and select the folder with the ROM files. The engine then prepares its memory. This takes less than a minute, and only one time.
 4. Play your MIDI keyboard. As an alternative, click **Hold Note**, or select **Play after each change** and change the program.
 
-In the library, use the arrow keys or click other programs. KurzFiler loads each program that you select, also a program with samples. Then you can play it. To hear a note for each program that you select, select **Play a note when you select**.
+It is not necessary to open the program editor. In the list of objects, the buttons **Hear on Mac** and **Hear on K2000** are above **Edit Program**. When two files are side by side, the buttons are at the bottom of the window.
+
+In the list and in the library, use the arrow keys or click other programs. KurzFiler loads each program that you select, also a program with samples. Then you can play it. To hear a note for each program that you select, select **Play a note when you select**.
 
 - KurzFiler loads the keymaps, the samples and the effect of the program from its file. A program with small samples starts in less than a second. A program with 64 MB of samples can take one or two seconds.
 - If the program uses an object that the file and the engine do not have, KurzFiler shows a message.
@@ -581,6 +583,7 @@ node test/sampleeditortest.js # Playwright for Node is necessary
 node test/setupeditortest.js # Playwright for Node is necessary
 node test/librarypaneltest.js # Playwright for Node is necessary
 node test/livepaneltest.js # Playwright for Node is necessary
+node test/listhearingtest.js # Playwright for Node is necessary
 node test/synthtest.js     # Playwright for Node is necessary
 node test/sendtest.js      # Playwright for Node is necessary
 ```
