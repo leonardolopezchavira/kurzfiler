@@ -81,6 +81,7 @@ The program editor changes the parameters of K2000 programs. Double-click a prog
 - The **Algorithm** tab also shows the envelopes that control the selected block. The **Envelopes** tab shows one large envelope. Click the name of an envelope to see it.
 - In the envelope graph, drag a point up or down to change the level. Drag it to the left or to the right to change the time.
 - To use a different algorithm, select its number or click **Show All**. KurzFiler keeps the functions that the new algorithm can also use.
+- To hear the program, click **Hear on Mac** or **Hear on K2000** below the editor. **Hear on Mac** operates only with the ROM files of a K2000. Refer to [Hear programs without a K2000](#hear-programs-without-a-k2000) and [Hear changes on a K2000](#hear-changes-on-a-k2000).
 - You can undo each change.
 - The **Save** button is at the top right. Click the arrow adjacent to it to see the other save functions.
 
@@ -88,7 +89,6 @@ The program editor changes the parameters of K2000 programs. Double-click a prog
 
 The editor has these limits:
 
-- The computer does not play the sound of a program. To hear it, connect a K2000. Refer to [Hear changes on a K2000](#hear-changes-on-a-k2000).
 - It edits only K2000 programs. KurzFiler keeps programs for the K2500 and the K2600, but the editor does not open them.
 - KurzFiler does not change a program that contains unknown data. When you open this program in the editor, KurzFiler shows a message.
 
@@ -189,7 +189,8 @@ When you copy a setup to a different file, its programs come with it. When you d
 
 The editor has these limits:
 
-- KurzFiler does not send each change to the K2000 while you edit a setup. Save the setup to hear it.
+- To hear the setup while you edit it, click **Hear on Mac**. Refer to [Hear programs without a K2000](#hear-programs-without-a-k2000).
+- KurzFiler does not send each change to the K2000 while you edit a setup. To hear the setup on the K2000, save it there.
 - KurzFiler cannot edit the setups of the K2500 and the K2600. It keeps them as they are.
 
 This function is new. We did a test with a K2000 that has OS 3.87. KurzFiler made a setup, saved it in a file, opened it again and sent it to the K2000. We used only a simulated K2000 for the other tests.
@@ -284,6 +285,8 @@ KurzFiler keeps the results on your computer. When you open the library again af
 This function is new. We used the library on a Mac. We used only a simulated K2000 for the test of **Hear on K2000** in the library. The library is only in the application, not in a web browser.
 
 ### Hear programs without a K2000
+
+![The bar below the editor shows that the Mac plays the program](docs/screenshot-hear-on-mac.png)
 
 KurzFiler has a sound engine. It plays programs, keymaps and setups on your computer, and a K2000 is not necessary. It is the engine of [K2000 Reborn](https://github.com/rommix0/kurzweil-k2000-reborn). It operates as a K2000 with operating system 3.87 and 64 MB of sample memory.
 
