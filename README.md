@@ -280,6 +280,35 @@ KurzFiler keeps the results on your computer. When you open the library again af
 
 This function is new. We used the library on a Mac. We used only a simulated K2000 for the test of **Hear on K2000** in the library. The library is only in the application, not in a web browser.
 
+### Hear programs without a K2000
+
+KurzFiler has a sound engine. It plays programs on your computer, and a K2000 is not necessary. It is the engine of [K2000 Reborn](https://github.com/rommix0/kurzweil-k2000-reborn). It operates as a K2000 with operating system 3.87 and 64 MB of sample memory.
+
+You must have the ROM files of a K2000. KurzFiler does not contain them. If you use K2000 Reborn, you can use the same folder. The names of the files are not important. These files are necessary:
+
+- The two files of operating system 3.87.
+- The two files of the setup ROM, version 6.0 or 1.2.
+- The eight files of the sound ROM.
+- The file of the effects processor.
+- The file with the character set of the display.
+
+Do these steps:
+
+1. Open a program or a keymap, or select a program in the library.
+2. Click **Hear on Mac**. On Windows, click **Hear on Computer**.
+3. The first time, click **Select Folder** and select the folder with the ROM files. The engine then prepares its memory. This takes less than a minute, and only one time.
+4. Click **Hold Note**, or select **Play after each change** and change the program.
+
+In the library, use the arrow keys or click other programs. KurzFiler plays each program that you select, also a program with samples. To stop this function, clear **Play as you select**.
+
+- KurzFiler loads the keymaps, the samples and the effect of the program from its file. A program with small samples starts in less than a second. A program with 64 MB of samples can take one or two seconds.
+- If the program uses an object that the file and the engine do not have, KurzFiler shows a message.
+- To select a different folder with ROM files, click **Object > Sound Engine**.
+- The engine does not use the Orchestral and Contemporary ROMs.
+- KurzFiler keeps the location of the folder and the memory of the engine in its settings folder. It does not change your ROM files.
+
+This function is new, and it does not play setups. It is only in the application, not in a web browser.
+
 ### Hear changes on a K2000
 
 ![The bar below the editor shows the connection](docs/screenshot-live.png)
@@ -422,6 +451,9 @@ To install a new version, do the same procedure again. To remove KurzFiler, open
 | `app/k2-objects.js` | Changes keymaps, effects and samples from the form in a file to the form in the K2000, and the reverse. It operates in Node and in a web browser. |
 | `app/k2-sysex.js` | The MIDI System Exclusive messages of the K2000, and the session that keeps a copy of the program in the instrument. The session also lists, reads and saves programs, and sends keymaps, effects and samples. It operates in Node and in a web browser. |
 | `app/live-panel.js` | The bar that connects the program editor to a K2000. It also has the windows that open and save the programs of the K2000. |
+| `app/engine-player.js` | Finds what the sound engine needs to play a program, and starts the engine. |
+| `app/k2-engine.js`, `app/k2-engine-out.js`, `app/k2.wasm` | The sound engine and its connection to the sound output of the computer. |
+| `engine/` | The source code of `app/k2.wasm`, from K2000 Reborn. |
 | `app/program-editor.js` | The user interface of the program editor. |
 | `app/k2-keymap.js` | The key ranges, the velocity ranges and the ROM samples for the keymap editor. It operates in Node and in a web browser. |
 | `app/keymap-editor.js` | The user interface of the keymap editor. |
@@ -477,7 +509,7 @@ To start the application from the source code, install Electron. Then type `elec
 
 The tests compare the results of this application with the results of the original KurzFiler. The test harness `test/Ref.java` operates the original KurzFiler classes without a user interface. The script `difftest.js` compares their output with the output of this application. Where possible, it compares the files byte by byte.
 
-Eighteen tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `keymaptest.js` does tests of the keymap functions. `keymapeditortest.js` operates the keymap editor in a web browser. `copytest.js` does tests of the copy function. `twofilestest.js` operates two files side by side in a web browser. `sampletest.js` does tests of the sample functions. `sampleeditortest.js` operates the sample editor in a web browser. `setuptest.js` does tests of the setup functions. `setupeditortest.js` operates the setup editor in a web browser. `librarytest.js` does tests of the library functions. `librarypaneltest.js` operates the library in a web browser. `platformtest.js` does tests of the differences between macOS and Windows. `windowstest.js` operates the installed application on a Windows computer. `livetest.js`, `livepaneltest.js`, `synthtest.js` and `sendtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
+Twenty tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `keymaptest.js` does tests of the keymap functions. `keymapeditortest.js` operates the keymap editor in a web browser. `copytest.js` does tests of the copy function. `twofilestest.js` operates two files side by side in a web browser. `sampletest.js` does tests of the sample functions. `sampleeditortest.js` operates the sample editor in a web browser. `setuptest.js` does tests of the setup functions. `setupeditortest.js` operates the setup editor in a web browser. `librarytest.js` does tests of the library functions. `librarypaneltest.js` operates the library in a web browser. `platformtest.js` does tests of the differences between macOS and Windows. `windowstest.js` operates the installed application on a Windows computer. `livetest.js`, `livepaneltest.js`, `synthtest.js` and `sendtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). `enginetest.js` does tests of the sound engine. `engineapptest.js` does the same in the application. These two tests need the ROM files of a K2000. Without them, `enginetest.js` does only its first part. To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
 
 ```sh
 node test/programtest.js
@@ -488,6 +520,8 @@ node test/sampletest.js
 node test/setuptest.js
 node test/librarytest.js
 node test/platformtest.js
+node test/enginetest.js path/to/roms
+node test/engineapptest.js path/to/electron path/to/roms # Playwright for Node is necessary
 node test/editortest.js    # Playwright for Node is necessary
 node test/keymapeditortest.js # Playwright for Node is necessary
 node test/twofilestest.js  # Playwright for Node is necessary
@@ -558,5 +592,7 @@ Copyright © 2026 leonardolopezchavira.
 This program is free software. The **GNU General Public License, version 3**, or (at your option) a later version, applies to it. Under the terms of this license, you can distribute the program again and you can change it. Refer to the [LICENSE](LICENSE) file.
 
 This program comes from [KurzFiler](https://github.com/SpotlightKid/kurzfiler), © 2001–2008 Marc Halbrügge and Sven Thoennissen. The original KurzFiler has the GNU GPL version 2 or (at your option) a later version. Because of the "or a later version" clause, you can distribute this version under GPLv3.
+
+The sound engine comes from [K2000 Reborn](https://github.com/rommix0/kurzweil-k2000-reborn). The **GNU Affero General Public License, version 3**, applies to the folder [engine](engine) and to the file `app/k2.wasm`, which we make from this folder. Refer to [engine/LICENSE](engine/LICENSE).
 
 Kurzweil, K2000, K2500 and K2600 are trademarks of their owners. This project has no relation with these owners.

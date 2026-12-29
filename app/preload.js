@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('kfNative', {
   libraryLoadMarks: () => ipcRenderer.invoke('library-load-marks'),
   librarySaveMarks: (marks) => ipcRenderer.invoke('library-save-marks', marks),
   onLibraryProgress: (cb) => ipcRenderer.on('library-progress', (e, p) => cb(p)),
+  engineLoad: (ask) => ipcRenderer.invoke('engine-load', ask),
+  engineKeep: (set, data) => ipcRenderer.invoke('engine-keep', set, data),
   showInFinder: (p) => ipcRenderer.invoke('show-in-finder', p),
   setTitle: (t) => ipcRenderer.send('set-title', t),
   updateMenu: (states) => ipcRenderer.send('update-menu', states),

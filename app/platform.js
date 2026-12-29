@@ -37,6 +37,6 @@
     mac, windows, keys, fileName, join, parts, make,
     app: mac ? 'KurzFiler for macOS' : windows ? 'KurzFiler for Windows' : 'KurzFiler',
     chip: mac ? 'native Apple Silicon' : windows ? '64-bit' : '',
-    computer: mac ? 'Mac' : 'computer', enter: mac ? 'Return' : 'Enter', showFile: mac ? 'Show in Finder' : 'Show in Folder'
+    hear: mac ? 'Hear on Mac' : 'Hear on Computer', computer: mac ? 'Mac' : 'computer', enter: mac ? 'Return' : 'Enter', showFile: mac ? 'Show in Finder' : 'Show in Folder'
   };
 });
