@@ -43,6 +43,9 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await wait(4500); ok('the engine rests when it is silent', await page.evaluate(() => kf.engine.state()) === 2);
     await page.click('#lv-hold'); await wait(400); h = await hear(); ok('and plays again', near(h, 440), h); await page.click('#lv-hold');
     await page.click('#lv-here'); ok('Stop stops', await page.getAttribute('#livebar', 'data-state') === 'off' && (await page.textContent('#lv-here')).startsWith('Hear on'));
+    // a keymap, which plays in a program of its own
+    await page.evaluate(() => { kf.run('closeEditor'); kf.keymapEditor.open([...kf.state.objects.values()].find(o => o.typeName === 'Keymap' && o.id === 201).hash); kf.live.follow(); });
+    await page.click('#lv-here'); await ready(); await page.click('#lv-hold'); await wait(400); h = await hear(); ok('a keymap plays in the keymap editor: 660 Hz', near(h, 660), h); await shot('engine-7-keymap'); await page.click('#lv-hold'); await page.click('#lv-here');
     // the library
     await page.evaluate(d => kfNative.libraryScan(d), lib); await page.evaluate(() => kf.run('closeEditor')); await page.evaluate(() => kf.run('library')); await page.waitForSelector('#library tr[data-row]');
     const row = (name, file) => page.locator('#library tr[data-row]', { hasText: name }).filter({ hasText: file }).first();
