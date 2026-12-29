@@ -608,13 +608,13 @@ The GitHub workflow `.github/workflows/release.yml` builds the DMG file on a mac
 To make a release, do these steps:
 
 1. Set the new version number in `app/package.json`.
-2. Write the release text in `docs/release-notes/v<version>.md`. For example, `docs/release-notes/v2.11.0.md`.
+2. Write the release text in `docs/release-notes/v<version>.md`. For example, `docs/release-notes/v2.11.1.md`.
 3. Commit the changes and push them to `main`.
 4. Make a tag with the same version number, and push it:
 
    ```sh
-   git tag v2.11.0
-   git push origin v2.11.0
+   git tag v2.11.1
+   git push origin v2.11.1
    ```
 
 The workflow builds the two files and publishes the release. It adds the SHA-256 checksums to the release text.
@@ -622,7 +622,7 @@ The workflow builds the two files and publishes the release. It adds the SHA-256
 As an alternative to step 4, make the tag on the GitHub website:
 
 1. Open the **Releases** page of the repository, and click **Draft a new release**.
-2. Type the new tag, for example `v2.11.0`. Make sure that the target is `main`.
+2. Type the new tag, for example `v2.11.1`. Make sure that the target is `main`.
 3. Click **Publish release**.
 
 The workflow then adds the title, the release text and the two files to this release. The release does not have these files until the workflow is completed.
