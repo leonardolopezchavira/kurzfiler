@@ -211,7 +211,7 @@ ipcMain.handle('engine-load', async (e, ask) => {
     fs.mkdirSync(app.getPath('userData'), { recursive: true }); fs.writeFileSync(engineFile('settings.json'), JSON.stringify({ folder }));
   }
   if (!folder || !fs.existsSync(folder)) return null;
-  return { wasm: bytesOf(path.join(__dirname, 'k2.wasm')), files: romsIn(folder).slice(0, 200).map(bytesOf), memory: { 6: bytesIf(memoryFile(6)), 1: bytesIf(memoryFile(1)) } };
+  return { wasm: bytesOf(path.join(__dirname, 'k2.wasm')), files: romsIn(folder).slice(0, 200).map(bytesOf), memory: Object.fromEntries([5, 6, 10, 1].map(set => [set, bytesIf(memoryFile(set))]))  };
 });
 ipcMain.handle('engine-keep', (e, set, data) => { writeAtomic(memoryFile(set), data); return true; });
 ipcMain.handle('show-in-finder', (e, p) => { shell.showItemInFolder(p); });

@@ -8,7 +8,7 @@
 })(typeof self !== 'undefined' ? self : this, function (K, O, X) {
   'use strict';
   const SAMPLE_RAM = 0x2000000, ROOM = 0x2000000;   // the first word of the sample memory, and its size in words (64 MB)
-  const SLOT = 999, NAME = 'KurzFiler';
+  const SLOT = 599, NAME = 'KurzFiler';
   const TYPES = new Map([[K.T_SAMPLE, X.TYPE.SAMPLE], [K.T_KEYMAP, X.TYPE.KEYMAP], [K.T_EFFECT, X.TYPE.EFFECT], [K.T_PROGRAM, X.TYPE.PROGRAM]]);
   const ORDER = [K.T_SAMPLE, K.T_KEYMAP, K.T_EFFECT, K.T_PROGRAM];   // a keymap comes after its samples, and a program after its keymaps
   const KIND = { [K.T_SAMPLE]: 'Sample', [K.T_KEYMAP]: 'Keymap', [K.T_EFFECT]: 'Effect', [K.T_PROGRAM]: 'Program' };

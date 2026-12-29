@@ -1,5 +1,5 @@
 // Test of the sound engine in the application itself, with the ROM files of a K2000. It needs playwright (and xvfb-run on Linux):
-// node test/engineapptest.js <Electron program> <folder with ROM files> [app=folder of the application] [memory=file with the memory of the engine] [shots=folder for screenshots]
+// node test/engineapptest.js <Electron program> <folder with ROM files> [app=folder of the application] [memory=file with the memory of the engine] [set=number of the setup ROM, 6 if it is not there: refer to k2-engine.js] [shots=folder for screenshots]
 const fs = require('fs'), os = require('os'), path = require('path'), { chromium } = require('playwright'), { spawn } = require('child_process');
 const K = require('../app/krz-core.js'), { sine, keymap, program } = require('./enginetest.js');
 const [electron, roms, ...rest] = process.argv.slice(2), arg = n => (rest.find(a => a.startsWith(n + '=')) || '').slice(n.length + 1), app = arg('app') || path.join(__dirname, '..', 'app'), shots = arg('shots');
@@ -10,7 +10,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const one = path.join(lib, 'ONE.KRZ'), two = path.join(lib, 'TWO.KRZ'), save = (f, l) => fs.writeFileSync(f, Buffer.from(K.writeKRZ(l, 'raw')));
   save(one, [program(200, 200), program(201, 201), sine(200, 440, 2), sine(201, 660, 2), keymap(200, 200), keymap(201, 201)]); save(two, [program(200, 200, 'Other'), sine(200, 880, 2), keymap(200, 200)]);
   fs.copyFileSync(path.join(roms, fs.readdirSync(roms)[0]), path.join(few, 'a.bin'));
-  if (arg('memory')) fs.copyFileSync(arg('memory'), path.join(data, 'engine-memory-6.nv'));
+  if (arg('memory')) fs.copyFileSync(arg('memory'), path.join(data, `engine-memory-${arg('set') || 6}.nv`));
   const linux = process.platform === 'linux', cmd = [electron, '--remote-debugging-port=9347', ...(linux ? ['--no-sandbox'] : []), app, one], child = spawn(linux ? 'xvfb-run' : cmd.shift(), linux ? ['-a', ...cmd] : cmd, { env: { ...process.env, XDG_CONFIG_HOME: dir }, detached: true, stdio: 'ignore' });
   const end = code => { try { process.kill(-child.pid); } catch (e) { } fs.rmSync(dir, { recursive: true, force: true }); process.exit(code); };
   setTimeout(() => { console.log('  FAIL the test takes too long'); end(1); }, arg('memory') ? 60000 : 150000);
@@ -32,7 +32,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await choose(few); await page.click('#lv-here'); await page.waitForSelector('#dlg[open]'); await shot('engine-2-missing');
     ok('ROM files that are not in the folder are told', await page.locator('#dlg .ks-items li').count() === 13, await page.locator('#dlg .ks-items li').count()); await page.click('#dlg-buttons button:has-text("Cancel")'); await wait(100);
     await choose(roms); let t = Date.now(); await page.click('#lv-here'); if (!arg('memory')) { await wait(1500); await shot('engine-3-first'); } await ready(60000); console.log('       ready after ' + (Date.now() - t) + ' ms');
-    ok('the memory of the engine is kept', fs.existsSync(path.join(data, 'engine-memory-6.nv'))); await shot('engine-4-on');
+    ok('the memory of the engine is kept', fs.existsSync(path.join(data, `engine-memory-${arg('set') || 6}.nv`))); await shot('engine-4-on');
     ok('the bar says where the program plays', /^Playing the program on this/.test(await text()), await text());
     await page.click('#lv-hold'); await wait(500); let h = await hear(); ok('a held note sounds: 440 Hz at C4', near(h, 440), h);
     await page.click('[data-tab=sound]'); await page.check('#lv-repeat'); await page.click('#lv-hold'); await wait(400);

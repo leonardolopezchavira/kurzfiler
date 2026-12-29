@@ -14,10 +14,17 @@ static Roms roms; static std::unique_ptr<Engine> engine; static std::string text
 API void* k2_alloc(size_t n) { return std::malloc(n); }
 API void k2_free(void* p) { std::free(p); }
 API const char* k2_text() { return text.c_str(); }
-API int k2_rom(const uint8_t* d, size_t n, int os6) {
+// only finds the name of a ROM
+API void k2_name(const uint8_t* d, size_t n) {
     std::vector<uint8_t> v(d, d + n); const char* name = romName(v); while (!name && halveDump(v)) name = romName(v);
-    if (!name) { text = "?"; return 0; } text = name; if (text[0] == 'r' && text[1] == 'm') return 0;  // KurzFiler plays a K2000 without expansion ROMs
-    auto* slot = romSlot(roms, name, os6 ? "3.87C-6.0" : "3.87C-1.2TS"); if (!slot) return 0; *slot = std::move(v); return 1;
+    text = name ? name : "?";
+}
+// set: the setup ROM to use
+static const char* const kSetups[] = {"3.87C-1.2TS", "3.87C-6.0", "3.87C-1.0", "3.87C-VX"};
+API int k2_rom(const uint8_t* d, size_t n, int set) {
+    std::vector<uint8_t> v(d, d + n); const char* name = romName(v); while (!name && halveDump(v)) name = romName(v);
+    if (!name) { text = "?"; return 0; } text = name;
+    auto* slot = romSlot(roms, name, kSetups[set]); if (!slot) return 0; *slot = std::move(v); return 1;
 }
 API int k2_factory() { text.clear(); state = Engine::factoryRam(roms, text); return int(state.size()); }
 API uint8_t* k2_state() { return state.data(); }

@@ -8,10 +8,13 @@
 })(typeof self !== 'undefined' ? self : this, function (X) {
   'use strict';
   const SAMPLE_RAM = 0x2000000;     // address of the first word of the sample memory
-  const SLOT = 999;                 // the program that plays
+  const SLOT = 599;                 // the program or setup that plays. No setup ROM has this number.
   const BUTTON = { ENTER: 0x0d, PROGRAM: 0x40, SETUP: 0x41 };
   const PARTS = ['eng387_hi', 'eng387_lo', 'lcd_font', 'fx', 'pcm1h', 'pcm1l', 'pcm2h', 'pcm2l', 'pcm3h', 'pcm3l', 'pcm4h', 'pcm4l'];
-  const SETUP = { 6: ['su6_hi', 'su6_lo'], 1: ['su_hi', 'su_lo'] };   // setup ROMs v6.0 and v1.2TS
+/** the setup ROMs that the engine knows: number: [its number in api.cpp, files]. 5: K2VX v5.00 (as 6, with the objects of the optional sound ROMs), 6: v6.0, 10: v1.0 (with the Orchestral objects), 1: v1.2TS */
+  const SETUP = { 5: [3, 'suvx_hi', 'suvx_lo'], 6: [1, 'su6_hi', 'su6_lo'], 10: [2, 'su1_hi', 'su1_lo'], 1: [0, 'su_hi', 'su_lo'] };
+  const EXTRA = [['rm1_1', 'rm1_2', 'rm1_3', 'rm1_4'], ['rm2_1', 'rm2_2', 'rm2_3', 'rm2_4']];   // Orchestral, Contemporary
+  const ONLY_6 = [[191, 'Trombet'], [192, 'Trumpbone']];   // built-in keymaps of v6.0 that v5.00 does not have
   const LABEL = { eng387_hi: 'operating system 3.87 (high)', eng387_lo: 'operating system 3.87 (low)', su6_hi: 'setup ROM 6.0 or 1.2 (high)', su6_lo: 'setup ROM 6.0 or 1.2 (low)', lcd_font: 'character set of the display', fx: 'effects processor' };
   const label = n => LABEL[n] || 'sound ROM ' + n[3] + (n[4] === 'h' ? ' (high)' : ' (low)');
 
@@ -25,17 +28,32 @@
     _text(p = this.x.k2_text()) { const b = this._bytes(p, 4000); let s = ''; for (let i = 0; b[i]; i++) s += String.fromCharCode(b[i]); return s; }
     /** Takes the ROM files; their names are not important. Returns { set: the setup ROM, missing: the ROMs that are not there } */
     roms(files) {
-      const found = new Map(), put = (d, v6) => this._give(d, (p, n) => this.x.k2_rom(p, n, v6));
-      for (const d of files) { put(d, 1); const n = this._text(); if (n !== '?') found.set(n, d); }
-      const set = SETUP[6].every(n => found.has(n)) || !SETUP[1].every(n => found.has(n)) ? 6 : 1;
-      for (const n of SETUP[set]) if (found.has(n)) put(found.get(n), set === 6 ? 1 : 0);
-      return { set, missing: [...PARTS, ...SETUP[set]].filter(n => !found.has(n)).map(label) };
+      const found = new Map(), put = (d, v) => this._give(d, (p, n) => this.x.k2_rom(p, n, v)), all = l => l.every(n => found.has(n));
+      for (const d of files) { this._name(d); const n = this._text(); if (n !== '?') found.set(n, d); }
+      const extra = EXTRA.filter(all), is = v => all(SETUP[v].slice(1));
+      const set = extra.length && is(5) ? 5 : is(6) ? 6 : found.has(EXTRA[0][0]) && all(EXTRA[0]) && is(10) ? 10 : is(1) ? 1 : is(5) ? 5 : is(10) ? 10 : 6, need = [...PARTS, ...SETUP[set].slice(1)];
+      const missing = need.filter(n => !found.has(n)).map(label);
+      if (!missing.length) for (const n of [...need, ...extra.flat()]) put(found.get(n), SETUP[set][0]);
+      this.more = set === 5 && is(6) ? this._keymaps(...SETUP[6].slice(1).map(n => found.get(n))) : [];
+      return { set, missing };
+    }
+    _name(d) { this._give(d, (p, n) => this.x.k2_name(p, n)); }
+    /** the keymaps of ONLY_6 from the two halves of the setup ROM: [type, id, name, data] */
+    _keymaps(hi, lo) {
+      const b = new Uint8Array(2 * hi.length), out = []; for (let i = 0; i < hi.length; i++) { b[2 * i] = hi[i]; b[2 * i + 1] = lo[i]; }
+      const word = i => b[i] << 8 | b[i + 1];
+      for (const [id, name] of ONLY_6) for (let i = 6; i < b.length - 20; i += 2) {
+        if (word(i - 6) !== (37 << 10 | id) || [...name].some((c, n) => b[i + n] !== c.charCodeAt(0))) continue;
+        const from = i - 2 + word(i - 2), to = i - 6 + word(i - 4); if (from > i && to > from && to <= b.length) out.push([X.TYPE.KEYMAP, id, name, b.slice(from, to)]); break;
+      }
+      return out;
     }
     /** the memory of a K2000 after a full reset. This takes about 15 s. */
     factory() { const n = this.x.k2_factory(); if (!n) throw new Error(this._text()); return this._bytes(this.x.k2_state(), n).slice(); }
-    start(ram, rate) { if (!this._give(ram, (p, n) => this.x.k2_start(p, n, rate))) throw new Error(this._text()); this.ram = ram; }
+    start(ram, rate) { if (!this._give(ram, (p, n) => this.x.k2_start(p, n, rate))) throw new Error(this._text()); this.ram = ram; this._addMore(); }
+    _addMore() { if (!this.more || !this.more.length) return; this.x.k2_quiet(1); try { for (const o of this.more) this._write(...o); } finally { this.x.k2_quiet(0); } }
     /** back to the state after start(): nothing is loaded */
-    reset() { if (!this._give(this.ram, (p, n) => this.x.k2_reset(p, n))) throw new Error('The sound engine did not start again.'); this.held.clear(); this.inSetup = false; }
+    reset() { if (!this._give(this.ram, (p, n) => this.x.k2_reset(p, n))) throw new Error('The sound engine did not start again.'); this.held.clear(); this.inSetup = false; this._addMore(); }
     midi(b) {
       const on = (b[0] & 0xf0) === 0x90 && b[2] > 0; if (on) this.held.add(b[1]); else if ((b[0] & 0xe0) === 0x80) this.held.delete(b[1]);
       this.quietFor = 0;

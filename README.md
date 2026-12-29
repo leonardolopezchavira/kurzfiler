@@ -287,7 +287,7 @@ KurzFiler has a sound engine. It plays programs, keymaps and setups on your comp
 You must have the ROM files of a K2000. KurzFiler does not contain them. If you use K2000 Reborn, you can use the same folder. The names of the files are not important. These files are necessary:
 
 - The two files of operating system 3.87.
-- The two files of the setup ROM, version 6.0 or 1.2.
+- The two files of the setup ROM, version 6.0, 1.2, 1.0 or K2VX 5.00.
 - The eight files of the sound ROM.
 - The file of the effects processor.
 - The file with the character set of the display.
@@ -304,7 +304,7 @@ In the library, use the arrow keys or click other programs. KurzFiler plays each
 - KurzFiler loads the keymaps, the samples and the effect of the program from its file. A program with small samples starts in less than a second. A program with 64 MB of samples can take one or two seconds.
 - If the program uses an object that the file and the engine do not have, KurzFiler shows a message.
 - To select a different folder with ROM files, click **Object > Sound Engine**.
-- The engine does not use the Orchestral and Contemporary ROMs.
+- If you have the files of the Orchestral or Contemporary ROM, put them in the same folder. Each of these ROMs has four files. The setup ROM K2VX 5.00 is also necessary for them. Then the engine plays programs that your K2000 cannot play without these ROMs.
 - KurzFiler keeps the location of the folder and the memory of the engine in its settings folder. It does not change your ROM files.
 
 This function is new. It is only in the application, not in a web browser.
