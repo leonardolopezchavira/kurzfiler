@@ -59,7 +59,9 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await page.evaluate(d => kfNative.libraryScan(d), lib); await page.evaluate(() => kf.run('closeEditor')); await page.evaluate(() => kf.run('library')); await page.waitForSelector('#library tr[data-row]');
     const row = (name, file) => page.locator('#library tr[data-row]', { hasText: name }).filter({ hasText: file }).first();
     await row('Test 200', 'ONE').click(); await shot('engine-5-library'); t = Date.now(); await page.click('#lib-here'); await ready(); await wait(350); h = await hear(); ok('a program of the library plays', near(h, 440), h); await shot('engine-6-library-on');
-    await row('Test 201', 'ONE').click(); await wait(900); h = await hear(); ok('the next selected program plays by itself, with its samples', near(h, 660), h);
+    await wait(1200); await row('Test 201', 'ONE').click(); await wait(900); h = await hear(); ok('the next selected program makes no sound', h.peak < .002, h); await key(0x90, 60, 100); await wait(400); h = await hear(); ok('but the MIDI keyboard plays it', near(h, 660), h); await key(0x80, 60, 0); await wait(900);
+    await page.check('#lv-repeat'); await row('Test 200', 'ONE').click(); await wait(1500);
+    await row('Test 201', 'ONE').click(); await wait(900); h = await hear(); ok('with a note, the next selected program plays by itself, with its samples', near(h, 660), h);
     await row('Other', 'TWO').click(); await wait(900); h = await hear(); ok('a program with the same numbers from a different file plays with its own sample', near(h, 880), h);
     // the first note ends at the moment when the next one starts
     let quiet = 0; for (const ms of [450, 480, 510, 540]) { await row('Test 200', 'ONE').click(); await wait(1500); await row('Test 201', 'ONE').click(); await wait(ms); await row('Test 200', 'ONE').click(); await wait(750); if (!near(await hear(), 440)) quiet++; } ok('no note gets lost', !quiet, quiet);

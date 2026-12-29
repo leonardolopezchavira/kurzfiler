@@ -262,7 +262,7 @@ KurzFiler keeps favorites, tags and notes in one file on your computer. On macOS
 
 Select a program and click **Hear on K2000**. KurzFiler sends a copy of the program to a free program number, and does not open its file. Read [Hear changes on a K2000](#hear-changes-on-a-k2000) before you do this for the first time.
 
-Then use the arrow keys, or click other programs. The K2000 plays each program that has the text **Built-in sounds**. For a program with samples, click **Hear on K2000**. To set the note, use the field at the bottom right. To stop this function, clear **Play as you select**.
+Then use the arrow keys, or click other programs. KurzFiler sends each program that has the text **Built-in sounds**, and you can play it on the K2000. For a program with samples, click **Hear on K2000**. To set the note, use the field at the bottom right. To hear a note for each program that you select, select **Play a note when you select**.
 
 If the K2000 does not have the keymaps, samples and effect of the program, KurzFiler asks before it sends them. Samples can take many minutes. These objects stay in the K2000. When its memory is full, delete the objects on the K2000 that you do not need.
 
@@ -299,7 +299,7 @@ Do these steps:
 3. The first time, click **Select Folder** and select the folder with the ROM files. The engine then prepares its memory. This takes less than a minute, and only one time.
 4. Play your MIDI keyboard. As an alternative, click **Hold Note**, or select **Play after each change** and change the program.
 
-In the library, use the arrow keys or click other programs. KurzFiler plays each program that you select, also a program with samples. To stop this function, clear **Play as you select**.
+In the library, use the arrow keys or click other programs. KurzFiler loads each program that you select, also a program with samples. Then you can play it. To hear a note for each program that you select, select **Play a note when you select**.
 
 - KurzFiler loads the keymaps, the samples and the effect of the program from its file. A program with small samples starts in less than a second. A program with 64 MB of samples can take one or two seconds.
 - If the program uses an object that the file and the engine do not have, KurzFiler shows a message.

@@ -605,9 +605,9 @@
     },
     /** While the K2000 plays programs of the library, it also plays the program that the user selects. No window opens for this. The sound engine also does this for programs with samples, because it loads them quickly. */
     selected(path, id, builtIn) {
-      clearTimeout(nextHeard); if (!path || !(builtIn || live.where() === 'here') || !heard || !live.browses()) return;
+      clearTimeout(nextHeard); if (!path || !(builtIn || live.where() === 'here') || !heard || !live.isOn()) return;
       const timer = nextHeard = setTimeout(async () => {
-        const ready = () => timer === nextHeard && heard && live.browses() && !live.busy() && !$('#dlg').open;
+        const ready = () => timer === nextHeard && heard && live.isOn() && !live.busy() && !$('#dlg').open;
         if (!ready()) return;
         let objects = heard.path === path ? heard.objects : null;
         if (!objects) { try { objects = K.parseKRZ((await host.read(path)).data).objects; } catch (e) { return; } if (!ready()) return; }
@@ -1191,7 +1191,7 @@
         <dt>Add Second File</dt><dd style="text-align:left">Shows two files side by side. Drag programs, keymaps or samples from one file to the other. KurzFiler also copies the objects that they use. Click the arrow adjacent to a program to see its layers. Drag a layer to a program to add it there. The commands are for the file that you clicked last.</dd>
         <dt>Edit Program</dt><dd style="text-align:left">Double-click a K2000 program. Drag a slider, or type a value and push ${F.enter}. Push an arrow key to change a value by one step. Hold Shift to change it by 10 steps. Push Esc to close the editor.</dd>
         <dt>New Program</dt><dd style="text-align:left">Makes a program with one layer that plays keymap 1, and opens it.</dd>
-        ${host.engine ? `<dt>${F.hear}</dt><dd style="text-align:left">Plays the program, keymap or setup on this ${F.computer}, without a K2000. Play it with a MIDI keyboard, or click Hold Note. The ROM files of a K2000 are necessary. The first time, select the folder that contains them. In the library, KurzFiler plays each program that you select. To select a different folder, click Object, then Sound Engine.</dd>` : ''}
+        ${host.engine ? `<dt>${F.hear}</dt><dd style="text-align:left">Plays the program, keymap or setup on this ${F.computer}, without a K2000. Play it with a MIDI keyboard, or click Hold Note. The ROM files of a K2000 are necessary. The first time, select the folder that contains them. In the library, KurzFiler loads each program that you select, so that you can play it. To select a different folder, click Object, then Sound Engine.</dd>` : ''}
         <dt>Hear on K2000</dt><dd style="text-align:left">While you edit a program, KurzFiler sends each change through MIDI to a copy in your K2000. The copy gets a free number, the highest one from 900 thru 999 if possible. It never replaces another program. If your K2000 does not have the keymaps, samples and effect of the program, click Send to send them.</dd>
         <dt>Edit Keymap</dt><dd style="text-align:left">Double-click a keymap. Click a key range to select it. Drag its edge to move it. To make a new range, drag across the keys. Then select a sample, or change the tuning and the volume.</dd>
         <dt>Edit Sample</dt><dd style="text-align:left">Double-click a sample. Drag the lines S (start), A (alt start), L (loop start) and E (end), or type a value. Push the Space bar to hear the sample. The loop changes while it plays.</dd>

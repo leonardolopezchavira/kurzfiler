@@ -10,7 +10,7 @@
   /** host: { program(): the program in the editor (or the one that plays the keymap in the keymap editor) or null, keymap(): the keymap in the keymap editor or null, setup(): the setup in the setup editor or null,
    *   note(): { lo, hi, velocity } of its selected keys or null, changed(hash): true if the user made or changed this object, original(hash): the object before that, waits(): true while nothing must be sent, objects(): Map, dialog, toast, openPrograms(list), openFile(), saveFile(program, related), savedToSynth(), opened(), sync(), label(): the name of a program from the library that plays, or '', quiet(): true if the user only moves through the library, so that no question must open, engine: the sound engine (engine-player.js) or null } */
   window.createLivePanel = function (el, host) {
-    const cfg = { out: null, in: null, channel: 1, dev: 0, reselect: true, note: 'C4', repeat: false, browse: true, accepted: false, saved: null, savedKeymap: null };
+    const cfg = { out: null, in: null, channel: 1, dev: 0, reselect: true, note: 'C4', repeat: false, selectNote: false, accepted: false, saved: null, savedKeymap: null };
     try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { }
     const store = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { } };
 
@@ -77,7 +77,7 @@
       addLog('Start: out "' + out.name + '", in "' + input.name + '", channel ' + cfg.channel + ', SysEx ID ' + cfg.dev + (cfg.reselect ? ', selects again after each change' : ''));
       const s = session = newSession({
         status: (st, d) => { state = st; detail = d || ''; if (st === 'stopped' && session === s) { session = null; release(); } render(); },
-        sent: () => { if (host.label() ? cfg.browse : cfg.repeat) { clearTimeout(repeatTimer); repeatTimer = setTimeout(playAgain, 250); } }
+        sent: () => { if (host.label() ? cfg.selectNote || !host.quiet() : cfg.repeat) { clearTimeout(repeatTimer); repeatTimer = setTimeout(playAgain, 250); } }
       });
       last = null; lastKeymap = null; edited = null; placed = new Map(); checked = null; missing = []; lacks = []; declined.clear(); heard.clear(); places = new Map(); state = 'searching'; detail = '';
       follow();
@@ -139,7 +139,7 @@
           const q = wanted; wanted = null; state = 'sending'; render();
           const problems = await E.load(q, host.objects(), usesOf);
           if (!here) return;
-          if (!wanted) { missing = problems; state = 'ready'; render(); if (host.label() ? cfg.browse : cfg.repeat) { clearTimeout(repeatTimer); repeatTimer = setTimeout(playAgain, 60); } }
+          if (!wanted) { missing = problems; state = 'ready'; render(); if (host.label() ? cfg.selectNote || !host.quiet() : cfg.repeat) { clearTimeout(repeatTimer); repeatTimer = setTimeout(playAgain, 60); } }
         }
       } catch (e) { if (here) { stop(); state = 'stopped'; detail = e.message; render(); } }
       finally { loading = false; if (here && wanted) sendHere(wanted); }
@@ -914,7 +914,7 @@
       m.innerHTML = missing.length ? `<button class="btn small" type="button" id="lv-why">${missing.length === 1 ? '1 object' + (here ? ' is' : ' does') : missing.length + ' objects' + (here ? ' are' : ' do')} ${here ? 'missing' : 'not match'}…</button>` : '';
       const h = $('#lv-hold', el); h.textContent = held ? '■ Stop Note' : '▶ Hold Note'; h.disabled = !on;
       if (document.activeElement !== $('#lv-note', el)) $('#lv-note', el).value = cfg.note;
-      $('#lv-repeat', el).checked = host.label() ? cfg.browse : cfg.repeat; $('.lv-repeat span', el).textContent = host.label() ? 'Play as you select' : 'Play after each change';
+      $('#lv-repeat', el).checked = host.label() ? cfg.selectNote : cfg.repeat; $('.lv-repeat span', el).textContent = host.label() ? 'Play a note when you select' : 'Play after each change';
     }
     async function explain() {
       if (here) { await host.dialog('Missing Objects', `<p>The ${current() instanceof K.KSetup ? 'setup' : 'program'} uses these objects, but the sound engine does not have them. Some parts can be silent:</p>${list(missing)}`, [{ label: 'OK', cancel: true, primary: true }]); return; }
@@ -926,7 +926,7 @@
     }
     el.addEventListener('click', e => { if (e.target.id === 'lv-hold') hold(); else if (e.target.id === 'lv-why') explain(); });
     el.addEventListener('change', e => {
-      if (e.target.id === 'lv-repeat') { cfg[host.label() ? 'browse' : 'repeat'] = e.target.checked; store(); }
+      if (e.target.id === 'lv-repeat') { cfg[host.label() ? 'selectNote' : 'repeat'] = e.target.checked; store(); }
       if (e.target.id === 'lv-note') {
         try { const n = K.parseNote(e.target.value); if (!(n >= 0 && n <= 127)) throw 0; cfg.note = K.noteName(n); store(); if (held) noteOn(); }
         catch (x) { host.toast('"' + e.target.value + '" is not a note.', true); }
@@ -942,6 +942,6 @@
     function again() { if (!session) return; declined.clear(); checked = null; last = null; follow(); }
     window.addEventListener('pagehide', () => stop());
 
-    return { follow, again, browses: () => isOn() && cfg.browse, toggle, settings, engineSettings, isOn, where, render, openFromSynth, saveToSynth, saveSetup, readKeymap, play, gather, isInSynth, fromSynth: () => origins.size > 0, forget, keep, use, busy: () => !!busy, nameOf: (type, id) => names.get(type + '.' + id), log: () => log.slice() };
+    return { follow, again, toggle, settings, engineSettings, isOn, where, render, openFromSynth, saveToSynth, saveSetup, readKeymap, play, gather, isInSynth, fromSynth: () => origins.size > 0, forget, keep, use, busy: () => !!busy, nameOf: (type, id) => names.get(type + '.' + id), log: () => log.slice() };
   };
 })();
