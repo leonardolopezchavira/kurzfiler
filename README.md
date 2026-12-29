@@ -14,6 +14,7 @@ KurzFiler can do these tasks:
 - Find a program in all the files of a folder, and put programs from different files into one file.
 - Show two files side by side, and copy programs, layers, keymaps and samples from one file to the other.
 - Send the program to a K2000 through MIDI while you edit it. Thus, you can hear each change.
+- Play programs, keymaps and setups on your computer, without a K2000. The ROM files of a K2000 are [necessary for this](#hear-programs-without-a-k2000).
 - Open programs and setups from the memory of a K2000, edit them, and save them in the K2000 again.
 - Send and receive the keymaps, samples and effect of a program through MIDI.
 
@@ -28,6 +29,7 @@ The pictures and the key names in this document are for macOS. On Windows, there
 | **KurzFiler > About KurzFiler** | **Help > About KurzFiler** |
 | **Show in Finder** | **Show in Folder** |
 | **To a .KRZ file on this Mac** | **To a .KRZ file on this computer** |
+| **Hear on Mac** | **Hear on Computer** |
 
 **The Windows version is new.** We did tests of the installation, the files and the library on Windows. We also connected a K2000 to a computer with Windows 11. The K2000 played programs from the library correctly. We did not do a test of the other MIDI functions with a K2000 on Windows.
 
@@ -63,6 +65,7 @@ KurzFiler also has these functions that the original KurzFiler does not have:
 - Editors for programs, keymaps and samples.
 - A library with the programs of all your files.
 - A connection to a K2000 through MIDI.
+- A sound engine that plays programs without a K2000. You can play it with a MIDI keyboard.
 - Menus, file associations, **Open Recent**, and drag and drop.
 
 ### Program editor
@@ -284,13 +287,29 @@ This function is new. We used the library on a Mac. We used only a simulated K20
 
 KurzFiler has a sound engine. It plays programs, keymaps and setups on your computer, and a K2000 is not necessary. It is the engine of [K2000 Reborn](https://github.com/rommix0/kurzweil-k2000-reborn). It operates as a K2000 with operating system 3.87 and 64 MB of sample memory.
 
-You must have the ROM files of a K2000. KurzFiler does not contain them. If you use K2000 Reborn, you can use the same folder. The names of the files are not important. These files are necessary:
+**Hear on Mac operates only with the ROM files of a K2000.** On Windows, the name of this function is **Hear on Computer**. KurzFiler does not contain the ROM files, and we cannot supply them. If you use K2000 Reborn, you can use the same folder. Without these files, all the other functions of KurzFiler operate.
 
-- The two files of operating system 3.87.
-- The two files of the setup ROM, version 6.0, 1.2, 1.0 or K2VX 5.00.
-- The eight files of the sound ROM.
-- The file of the effects processor.
-- The file with the character set of the display.
+These 14 files are necessary:
+
+| ROM | Files | Size of each file |
+|---|---|---|
+| Operating system, version 3.87 | 2 (high and low) | 512 KB |
+| Setup ROM, version 6.0 | 2 (high and low) | 256 KB |
+| Sound ROM: parts 1, 2, 3 and 4 | 8 (high and low for each part) | 1 MB |
+| Effects processor | 1 | 64 KB |
+| Character set of the display | 1 | 1 KB |
+
+As an alternative to setup ROM 6.0, you can use version 1.2, version 1.0 or K2VX 5.00. The setup ROM contains the built-in programs and keymaps. Thus, the built-in sounds are not the same with each version.
+
+These files are optional. They are necessary only for programs that use the sounds of these ROMs:
+
+| ROM | Files | Size of each file |
+|---|---|---|
+| Orchestral ROM | 4 | 2 MB |
+| Contemporary ROM | 4 | 2 MB |
+| Setup ROM K2VX 5.00, necessary for the two ROMs above | 2 (high and low) | 512 KB |
+
+Put all the files in one folder. Subfolders are permitted. The names of the files are not important, because KurzFiler examines the contents. The contents must be the same as in these ROM versions. If a necessary file is not in the folder, KurzFiler shows its name.
 
 Do these steps:
 
@@ -305,10 +324,10 @@ In the library, use the arrow keys or click other programs. KurzFiler loads each
 - If the program uses an object that the file and the engine do not have, KurzFiler shows a message.
 - KurzFiler uses all the MIDI inputs of the computer and all MIDI channels. It uses the notes, the wheels, the pressure and the pedals, but not the program changes. You can also play the keyboard of a K2000. Then the K2000 also plays its own sound.
 - To select a different folder with ROM files, click **Object > Sound Engine**.
-- If you have the files of the Orchestral or Contemporary ROM, put them in the same folder. Each of these ROMs has four files. The setup ROM K2VX 5.00 is also necessary for them. Then the engine plays programs that your K2000 cannot play without these ROMs.
+- With the optional ROM files, the engine plays programs that your K2000 cannot play without these ROMs.
 - KurzFiler keeps the location of the folder and the memory of the engine in its settings folder. It does not change your ROM files.
 
-This function is new. It is only in the application, not in a web browser.
+This function is new. We used it on a Mac with programs from the library and a MIDI keyboard. We did not do a test of the sound on Windows. The function is only in the application, not in a web browser.
 
 ### Hear changes on a K2000
 
@@ -410,6 +429,10 @@ For macOS:
 For Windows:
 
 - A 64-bit computer with Windows 10 or Windows 11.
+
+For **Hear on Mac** and **Hear on Computer**:
+
+- The ROM files of a K2000. Refer to [the list of the files](#hear-programs-without-a-k2000).
 
 ## Installation on macOS
 
@@ -552,13 +575,13 @@ The GitHub workflow `.github/workflows/release.yml` builds the DMG file on a mac
 To make a release, do these steps:
 
 1. Set the new version number in `app/package.json`.
-2. Write the release text in `docs/release-notes/v<version>.md`. For example, `docs/release-notes/v2.9.0.md`.
+2. Write the release text in `docs/release-notes/v<version>.md`. For example, `docs/release-notes/v2.10.0.md`.
 3. Commit the changes and push them to `main`.
 4. Make a tag with the same version number, and push it:
 
    ```sh
-   git tag v2.9.0
-   git push origin v2.9.0
+   git tag v2.10.0
+   git push origin v2.10.0
    ```
 
 The workflow builds the two files and publishes the release. It adds the SHA-256 checksums to the release text.
@@ -566,7 +589,7 @@ The workflow builds the two files and publishes the release. It adds the SHA-256
 As an alternative to step 4, make the tag on the GitHub website:
 
 1. Open the **Releases** page of the repository, and click **Draft a new release**.
-2. Type the new tag, for example `v2.9.0`. Make sure that the target is `main`.
+2. Type the new tag, for example `v2.10.0`. Make sure that the target is `main`.
 3. Click **Publish release**.
 
 The workflow then adds the title, the release text and the two files to this release. The release does not have these files until the workflow is completed.
