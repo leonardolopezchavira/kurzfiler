@@ -76,10 +76,19 @@ void FxDsp::sample(double in, double out[2]) {
     kept_ = kept;
     last_ = last;
     skip_ = skip;
-    ++base_;
     out[0] = left;
     out[1] = right;
+    pass();
+}
+
+void FxDsp::pass() {
+    ++base_;
     for (int i = 0; i < 4 && counterOn_ && !atEnd(); ++i) count_ = uint8_t(count_ + (latch_[3] & 0x80 ? -1 : 1));
+}
+
+void FxDsp::silence() {
+    memory_.fill(0);
+    sum_ = term_ = read_ = store_ = kept_ = 0;
 }
 
 }  // namespace k2

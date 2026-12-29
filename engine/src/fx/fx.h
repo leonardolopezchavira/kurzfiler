@@ -30,13 +30,16 @@ public:
     void hear(uint8_t byte);           // from the OS's serial line; lost in the second after power on, before the firmware listens
     void levels(int dry, int effect);  // the scanner's volumes, 0 to 127, half a dB a step
     void sample(const double pairA[2], double out[2]);  // one 48 kHz sample, 1.0 = one voice at full scale
+    void pass();  // the time of a sample while nobody listens, for less work: the processor goes on, the sound is cut off
     const uint16_t* effect() const { return dsp_.bank(1); }  // the 240 words of the loaded effect
 
 private:
-    void tick();  // one sample of the unit, 30 cycles of its processor
+    void work();  // 30 cycles of the unit's processor, the time of one of its samples
+    void tick();  // one sample of the unit
     struct Level {
         double target, a, b;  // dB: where it goes, and the two smoothing stages
-        double next();        // -> gain
+        void move();
+        double next();        // move, -> gain
     };
 
     std::vector<uint8_t> rom_;
@@ -54,6 +57,7 @@ private:
     Level dryLevel_, effectLevel_;
     int effectTarget_;
     bool muted_;
+    bool passing_ = false;
 };
 
 }  // namespace k2

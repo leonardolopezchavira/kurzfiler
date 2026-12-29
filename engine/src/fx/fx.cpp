@@ -115,15 +115,19 @@ void Fx::levels(int dry, int effect) {
 }
 
 // The control voltage, in dB, passes two stages of 220k and .1 uF.
-double Fx::Level::next() {
+void Fx::Level::move() {
     constexpr double k = 9.46521462665495e-4;  // 1 - exp(-1 / (48000 * .022))
     a += k * (target - a);
     b += k * (a - b);
     if (std::abs(b - target) < 1e-9 && std::abs(a - target) < 1e-9) a = b = target;
+}
+
+double Fx::Level::next() {
+    move();
     return exp2(b / 6.02059991327962390);
 }
 
-void Fx::tick() {
+void Fx::work() {
     for (cycles_ += 30; spent_ < cycles_;) {
         if (queueIn_ != queueOut_ && spent_ >= nextByte_ && cpu_.listening() && cpu_.receive(queue_[queueOut_ % queue_.size()])) {
             ++queueOut_;
@@ -132,6 +136,10 @@ void Fx::tick() {
         cpu_.irq(dsp_.irq());
         spent_ += cpu_.step();
     }
+}
+
+void Fx::tick() {
+    work();
     const uint64_t at = unit_ * 36 / 25 + FxFilters::kInAhead;
     const auto& row = filters_.in[unit_ * 36 % 25];
     double in = 0, out[2];
@@ -148,6 +156,7 @@ static constexpr double kVoices = 8;
 static constexpr double kFull = kVoices * 8 / 6;  // the unit's converters reach 8 V
 
 void Fx::sample(const double pairA[2], double out[2]) {
+    passing_ = false;
     heard_[now_ % heard_.size()] = (pairA[0] + pairA[1]) / kFull;
     dry_[now_ % dry_.size()] = {pairA[0], pairA[1]};
     while (unit_ * 36 / 25 + FxFilters::kInAhead <= now_) tick();
@@ -163,6 +172,24 @@ void Fx::sample(const double pairA[2], double out[2]) {
     const double d = dryLevel_.next(), e = effectLevel_.next();
     out[0] = d * dry[0] + e * left * kVoices;
     out[1] = d * dry[1] + e * right * kVoices;
+    ++now_;
+}
+
+void Fx::pass() {
+    if (!passing_) {
+        heard_.fill(0);
+        left_.fill(0);
+        right_.fill(0);
+        dry_.fill({});
+        dsp_.silence();
+        passing_ = true;
+    }
+    for (; unit_ * 36 / 25 + FxFilters::kInAhead <= now_; ++unit_) {
+        work();
+        dsp_.pass();
+    }
+    dryLevel_.move();
+    effectLevel_.move();
     ++now_;
 }
 

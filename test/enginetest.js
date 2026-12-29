@@ -56,7 +56,7 @@ const wasm = new WebAssembly.Module(fs.readFileSync(A + 'k2.wasm')), RATE = 4800
 const now = () => performance.now(); let ram = memory && fs.existsSync(memory) ? new Uint8Array(fs.readFileSync(memory)) : null;
 const boot = () => { const e = new Engine(wasm), r = e.roms(romFiles); if (r.missing.length) throw new Error('Not in the folder: ' + r.missing.join(', ')); if (!ram) { const t = now(); ram = e.factory(); console.log('       factory memory in ' + Math.round(now() - t) + ' ms'); if (memory) fs.writeFileSync(memory, ram); } e.start(ram, RATE); return e; };
 class Player { constructor() { this.e = boot(); this.have = nothing(); }
-  load(p, objects) { const r = plan(this.have, p, objects, usedBy), t = now(); const absent = this.e.load(r.message); this.have = r.have; this.ms = now() - t; this.reset = r.message.reset; return [...r.problems, ...absent.map(a => a.join('.'))]; }
+  load(p, objects, uses = usedBy) { const r = plan(this.have, p, objects, uses), t = now(); const absent = this.e.load(r.message); this.have = r.have; this.ms = now() - t; this.reset = r.message.reset; return [...r.problems, ...absent.map(a => a.join('.'))]; }
   render(seconds) { const n = Math.round(seconds * RATE / 128), out = new Float32Array(n * 128); for (let i = 0; i < n; i++) out.set(this.e.render(128)[0], i * 128); return out; }
   note(k, seconds = .4, v = 100) { this.e.midi([0x90, k, v]); const o = this.render(seconds); this.e.midi([0x80, k, 64]); this.after = this.render(1.2); return o; } }
 const peak = a => a.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
@@ -86,6 +86,17 @@ a.e.midi([0x90, 60, 100]); a.render(.2); a.load(split, file); x = a.render(.4); 
   a.e.midi([0xb0, 64, 127]); a.note(60, .2); ok('the pedal holds a note of a setup', peak(a.render(.2)) > .01); a.e.up(); a.render(1.5); ok('up() ends it', peak(a.render(.2)) < 1e-3); }
 a.load(p2, file); x = a.note(60); ok('a program plays after a setup', near(hz(x), 660) && !a.e.inSetup, hz(x));
 { let bad = 0; for (let i = 0; i < 12; i++) { a.load(split, file); a.render(i / 50); if (!near(hz(a.note(60, .2)), 660)) bad++; a.load(p1, file); a.render(i / 90); if (!near(hz(a.note(60, .2)), 440)) bad++; } ok('and so on, 12 times', !bad, bad); }
+// the effects unit must receive all that the K2000 sends while objects are loaded: a delay must sound the same between setups that bring effects of their own
+{ const [effect, mix] = P.PROGRAM_FIELDS.effect, using = (p, fx) => P.set(P.set(p, P.PROGRAM, effect, fx), P.PROGRAM, mix, 100), echo = using(program(300, 1), 34);
+  const own = (byte, i) => { const o = new K.KDefault(P.effectHash(byte), 'Effect ' + i), d = new Uint8Array(44); d[1] = 1 + i % 27; for (let v = 1; v < 22; v++) d[2 * v + 1] = (i * 7 + v * 3) % 6; o.data = d; return o; };
+  const uses = o => o instanceof K.KSetup ? [...usedBy(o), P.effectHash(U.get(o, U.ALL, 'effect'))] : usedBy(o);
+  const tail = () => { a.load(echo, new Map(), uses); a.render(1.2); a.note(60, .1); const t = a.after.subarray(RATE / 4); return Math.round(10 * Math.log10(t.reduce((s, v) => s + v * v, 0) / t.length + 1e-12)); };
+  const before = tail(), after = [];
+  for (let i = 1; i <= 24; i++) {
+    const zones = [0, 1, 2].map(z => using(program(210 + z, 1 + z), 49 + z)), u = U.set(U.newSetup(210, 'Effects ' + i, zones.map(p => p.id)), U.ALL, 'effect', 52);
+    a.load(u, mapOf(...zones, ...[0, 1, 2, 3].map(z => own(49 + z, i * 4 + z))), uses); a.render(.4); a.note(60, .1); if (i % 4 === 0) after.push(tail());
+  }
+  ok('a program has its effect after setups with other effects', before > -60 && after.every(x => Math.abs(x - before) <= 3), [before, ...after]); }
 for (const f of files) {
   const { objects } = K.parseKRZ(new Uint8Array(fs.readFileSync(f))); let n = 0, silent = [], most = 0, refused = [];
   { let all = 0, quiet = [], slow = 0; for (const u of [...objects.values()].filter(o => o instanceof K.KSetup && !U.whyNotEditable(o) && o.id < 900)) { if (all === 40) break; all++; try { a.load(u, objects); } catch (e) { refused.push('setup ' + u.id + ' ' + e.message); continue; } slow = Math.max(slow, a.ms); let loud = 0; for (const k of [60, 36, 84, 48, 72]) { loud = Math.max(loud, peak(a.note(k, .3))); if (loud > 2e-3) break; } if (loud <= 2e-3) quiet.push(u.id + ' ' + u.name); }

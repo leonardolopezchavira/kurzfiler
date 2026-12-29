@@ -67,7 +67,7 @@ public:
         return samples_.get() + at;
     }
     uint32_t midiWaiting() const { return midiIn_ - midiOut_; }
-    bool quiet = false;      // trial: run() makes no sound, so that a load takes less time
+    bool quiet = false;      // trial: run() makes no sound, so that a load takes less time. The effects unit goes on: when it stands still it misses what the OS sends
     uint64_t midiGap = 5120;  // trial: clocks between two bytes of MIDI In; 5120 = the real speed
     static constexpr size_t kPieces = 64, kPieceWords = kSampleWords / kPieces;
     bool samplePiece(size_t piece, int16_t* out) const;  // the same in pieces of 1 MB; false: nothing was ever in it
