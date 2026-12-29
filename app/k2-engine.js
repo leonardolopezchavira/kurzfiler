@@ -16,8 +16,6 @@
   const SETUP = { 5: [3, 'suvx_hi', 'suvx_lo'], 6: [1, 'su6_hi', 'su6_lo'], 10: [2, 'su1_hi', 'su1_lo'], 1: [0, 'su_hi', 'su_lo'] };
   const EXTRA = [['rm1_1', 'rm1_2', 'rm1_3', 'rm1_4'], ['rm2_1', 'rm2_2', 'rm2_3', 'rm2_4']];   // Orchestral, Contemporary
   const ONLY_6 = [[191, 'Trombet'], [192, 'Trumpbone']];   // built-in keymaps of v6.0 that v5.00 does not have
-  const LABEL = { eng387_hi: 'operating system 3.87 (high)', eng387_lo: 'operating system 3.87 (low)', su6_hi: 'setup ROM 6.0 or 1.2 (high)', su6_lo: 'setup ROM 6.0 or 1.2 (low)', lcd_font: 'character set of the display', fx: 'effects processor' };
-  const label = n => LABEL[n] || 'sound ROM ' + n[3] + (n[4] === 'h' ? ' (high)' : ' (low)');
 
   class Engine {
     constructor(wasm) {
@@ -33,7 +31,7 @@
       for (const d of files) { this._name(d); const n = this._text(); if (n !== '?') found.set(n, d); }
       const extra = EXTRA.filter(all), is = v => all(SETUP[v].slice(1));
       const set = extra.length && is(5) ? 5 : is(6) ? 6 : found.has(EXTRA[0][0]) && all(EXTRA[0]) && is(10) ? 10 : is(1) ? 1 : is(5) ? 5 : is(10) ? 10 : 6, need = [...PARTS, ...SETUP[set].slice(1)];
-      const missing = need.filter(n => !found.has(n)).map(label);
+      const missing = need.filter(n => !found.has(n));
       if (!missing.length) for (const n of [...need, ...extra.flat()]) put(found.get(n), SETUP[set][0]);
       this.more = set === 5 && is(6) ? this._keymaps(...SETUP[6].slice(1).map(n => found.get(n))) : [];
       return { set, missing };
