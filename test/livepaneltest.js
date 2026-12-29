@@ -109,7 +109,7 @@ const ok = (name, cond, info) => { console.log((cond ? '  ok   ' : '  FAIL ') + 
   if (await page.isVisible('#dlg')) await page.keyboard.press('Escape');
   await page.click('#lv-main'); await page.waitForTimeout(200); await ready(); await page.click('#lv-hold');
   await page.click('[data-cmd=closeEditor]');
-  ok('closing the editor stops the note and hides the bar', !(await page.isVisible('#livebar')) && await page.evaluate(() => k2000.notes.slice(-1)[0][0]) === 'off');
+  ok('closing the editor stops the note, and the bar goes on in the list', (await page.textContent('#lv-text')).includes(': program 999 in the K2000') && await page.evaluate(() => k2000.notes.slice(-1)[0][0]) === 'off');
   await page.dblclick('#rows tr td.name'); ok('the connection goes on with the next program', await inSync());
   await page.click('#lv-main'); await page.waitForTimeout(50);
   ok('Stop leaves the copy in the K2000', (await page.textContent('#lv-text')).includes('still in the K2000 as program 999') && await page.evaluate(() => !!k2000.get(132, 999)));

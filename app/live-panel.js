@@ -8,7 +8,7 @@
   const LIKELY = /um-?one/i;      // chosen without a question if it is there
 
   /** host: { program(): the program in the editor (or the one that plays the keymap in the keymap editor) or null, keymap(): the keymap in the keymap editor or null, setup(): the setup in the setup editor or null,
-   *   note(): { lo, hi, velocity } of its selected keys or null, changed(hash): true if the user made or changed this object, original(hash): the object before that, waits(): true while nothing must be sent, objects(): Map, dialog, toast, openPrograms(list), openFile(), saveFile(program, related), savedToSynth(), opened(), sync(), label(): the name of a program from the library that plays, or '', quiet(): true if the user only moves through the library, so that no question must open, engine: the sound engine (engine-player.js) or null } */
+   *   note(): { lo, hi, velocity } of its selected keys or null, changed(hash): true if the user made or changed this object, original(hash): the object before that, waits(): true while nothing must be sent, objects(): Map, dialog, toast, openPrograms(list), openFile(), saveFile(program, related), savedToSynth(), opened(), sync(), label(): the name of a program from the library or from the list of objects that plays, or '', quiet(): true if the user only moves through the library or the list, so that no question must open, engine: the sound engine (engine-player.js) or null } */
   window.createLivePanel = function (el, host) {
     const cfg = { out: null, in: null, channel: 1, dev: 0, reselect: true, note: 'C4', repeat: false, selectNote: false, accepted: false, saved: null, savedKeymap: null };
     try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { }
@@ -570,7 +570,7 @@
       } catch (e) { addLog(message(e)); await host.dialog('Could not read from the K2000', `<p>${esc(message(e))}</p>`, [{ label: 'OK', primary: true }]); return null; }
     }
     /** another document was opened, or its objects got other numbers */
-    function forget() { origins = new Map(); setups = new Map(); names = new Map(); sentTo.clear(); sentSounds.clear(); declined.clear(); heard.clear(); edited = null; placed = new Map(); }
+    function forget() { checked = null; origins = new Map(); setups = new Map(); names = new Map(); sentTo.clear(); sentSounds.clear(); declined.clear(); heard.clear(); edited = null; placed = new Map(); }
 
     /** what belongs to this document, for the time when another document is the active one */
     const keep = () => ({ origins, setups, names, sentTo: [...sentTo], sentSounds: [...sentSounds] });
@@ -857,6 +857,9 @@
     function playAgain() { if (!isOn()) return; const k = host.note(), n = noteNumber(); if (k && !held) noteOn(n >= k.lo && n <= k.hi ? n : Math.floor((k.lo + k.hi) / 2), k.velocity); else noteOn(); if (!held) noteTimer = setTimeout(noteEnd, 800); }
     function hold() { if (!isOn()) return; held = !held; if (held) noteOn(); else noteOff(); render(); }
 
+    /** ends a note that the user holds */
+    function letGo() { if (held) { held = false; noteOff(); render(); } }
+
     // ---------------------------------------------------------------- settings
     async function settings() {
       try { await access(); } catch (e) { state = 'stopped'; detail = e.message; render(); return false; }
@@ -942,6 +945,6 @@
     function again() { if (!session) return; declined.clear(); checked = null; last = null; follow(); }
     window.addEventListener('pagehide', () => stop());
 
-    return { follow, again, toggle, settings, engineSettings, isOn, where, render, openFromSynth, saveToSynth, saveSetup, readKeymap, play, gather, isInSynth, fromSynth: () => origins.size > 0, forget, keep, use, busy: () => !!busy, nameOf: (type, id) => names.get(type + '.' + id), log: () => log.slice() };
+    return { follow, again, toggle, settings, engineSettings, isOn, where, render, openFromSynth, saveToSynth, saveSetup, readKeymap, play, letGo, gather, isInSynth, fromSynth: () => origins.size > 0, forget, keep, use, busy: () => !!busy, nameOf: (type, id) => names.get(type + '.' + id), log: () => log.slice() };
   };
 })();
