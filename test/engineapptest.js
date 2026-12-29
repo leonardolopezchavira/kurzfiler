@@ -46,6 +46,10 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     // a keymap, which plays in a program of its own
     await page.evaluate(() => { kf.run('closeEditor'); kf.keymapEditor.open([...kf.state.objects.values()].find(o => o.typeName === 'Keymap' && o.id === 201).hash); kf.live.follow(); });
     await page.click('#lv-here'); await ready(); await page.click('#lv-hold'); await wait(400); h = await hear(); ok('a keymap plays in the keymap editor: 660 Hz', near(h, 660), h); await shot('engine-7-keymap'); await page.click('#lv-hold'); await page.click('#lv-here');
+    // a setup with a split
+    await page.evaluate(() => { const U = K2U, S = kf.state; kf.run('closeEditor'); let u = U.newSetup(200, 'Split', [200, 201]); u = U.set(u, 0, 'high', 59); u = U.set(u, 1, 'low', 60); S.objects = new Map([...S.objects, [u.hash, u]]); kf.setupEditor.open(u.hash); kf.live.follow(); });
+    await shot('engine-8-setup'); await page.click('#lv-here'); await ready(); await page.click('#lv-hold'); await wait(400); h = await hear(); ok('a setup plays in the setup editor: 660 Hz on the right', near(h, 660), h); await page.click('#lv-hold');
+    await page.fill('#lv-note', 'C3'); await page.keyboard.press('Enter'); await wait(1200); await page.click('#lv-hold'); await wait(400); h = await hear(); ok('and 220 Hz on the left', near(h, 220), h); await shot('engine-9-setup-on'); await page.click('#lv-hold'); await page.click('#lv-here'); await page.fill('#lv-note', 'C4'); await page.keyboard.press('Enter');
     // the library
     await page.evaluate(d => kfNative.libraryScan(d), lib); await page.evaluate(() => kf.run('closeEditor')); await page.evaluate(() => kf.run('library')); await page.waitForSelector('#library tr[data-row]');
     const row = (name, file) => page.locator('#library tr[data-row]', { hasText: name }).filter({ hasText: file }).first();

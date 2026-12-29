@@ -1,5 +1,5 @@
 /*
- * KurzFiler — plays programs with the sound engine (k2-engine.js): finds what a program needs, and loads only what the engine does not have.
+ * KurzFiler — plays programs and setups with the sound engine (k2-engine.js): finds what they need, and loads only what the engine does not have.
  * plan() operates in Node and in a web browser. GPL v3 or later.
  */
 (function (root, factory) {
@@ -9,20 +9,20 @@
   'use strict';
   const SAMPLE_RAM = 0x2000000, ROOM = 0x2000000;   // the first word of the sample memory, and its size in words (64 MB)
   const SLOT = 999, NAME = 'KurzFiler';
-  const TYPES = new Map([[K.T_SAMPLE, X.TYPE.SAMPLE], [K.T_KEYMAP, X.TYPE.KEYMAP], [K.T_EFFECT, X.TYPE.EFFECT]]);
-  const ORDER = [K.T_SAMPLE, K.T_KEYMAP, K.T_EFFECT];   // a keymap comes after its samples
-  const KIND = { [K.T_SAMPLE]: 'Sample', [K.T_KEYMAP]: 'Keymap', [K.T_EFFECT]: 'Effect' };
+  const TYPES = new Map([[K.T_SAMPLE, X.TYPE.SAMPLE], [K.T_KEYMAP, X.TYPE.KEYMAP], [K.T_EFFECT, X.TYPE.EFFECT], [K.T_PROGRAM, X.TYPE.PROGRAM]]);
+  const ORDER = [K.T_SAMPLE, K.T_KEYMAP, K.T_EFFECT, K.T_PROGRAM];   // a keymap comes after its samples, and a program after its keymaps
+  const KIND = { [K.T_SAMPLE]: 'Sample', [K.T_KEYMAP]: 'Keymap', [K.T_EFFECT]: 'Effect', [K.T_PROGRAM]: 'Program' };
 
   /** what the engine has: objects: hash -> the object that is loaded, next: the first free word of the sample memory, out: the samples that were too large for it */
   const nothing = () => ({ objects: new Map(), next: 0, out: new Set() });
   /**
-   * What to send so that the engine can play a program. used: the hashes of the keymaps and the effect that it uses.
+   * What to send so that the engine can play a program or a setup. uses(object): the hashes of the objects that a program or a setup uses.
    * Returns { message for Engine.load(), have: what the engine has after that, problems: texts }.
    */
-  function plan(have, program, objects, used) {
+  function plan(have, root, objects, uses) {
     const need = new Map(), missing = new Set(), problems = [];
-    const add = h => { if (need.has(h) || missing.has(h)) return; const o = objects.get(h); if (!o) { missing.add(h); return; } need.set(h, o); for (const d of o.dependants()) add(d); };
-    for (const h of used) add(h);
+    const add = h => { if (need.has(h) || missing.has(h)) return; const o = objects.get(h); if (!o) { missing.add(h); return; } need.set(h, o); for (const d of o instanceof K.KProgram ? uses(o) : o.dependants()) add(d); };
+    for (const h of uses(root)) add(h);
     const lost = o => o instanceof K.KSample && !O.hasSound(o), frames = l => l.reduce((n, o) => n + (o instanceof K.KSample && !lost(o) ? O.framesOf(o) : 0), 0);
     let fresh = [...need.values()].filter(o => have.objects.get(o.hash) !== o);
     // an object of a different file must not play if this file does not have it
@@ -35,12 +35,13 @@
       if (o instanceof K.KSample) {
         if (now.next + (lost(o) ? 0 : O.framesOf(o)) > ROOM) { now.out.add(o); now.objects.set(o.hash, o); continue; }
         if (!lost(o)) { body = O.sampleBody(o, SAMPLE_RAM + now.next); for (const h of o.headers) if (h.needsLoad) { sounds.push([now.next, h.data.slice(0, 2 * h.frames)]); now.next += h.frames; } }
-      } else body = o.body();
+      } else if (o instanceof K.KProgram) { try { body = X.programBytes(o); } catch (e) { now.out.add(o); } } else body = o.body();
       if (body) list.push([TYPES.get(K.hashType(o.hash)), o.id, X.asciiName(o.name) || NAME, body]);
       now.objects.set(o.hash, o);
     }
-    for (const o of need.values()) if (now.out.has(o)) problems.push(`Sample ${o.id} (${o.name}) does not go into the 64 MB of sample memory.`); else if (lost(o)) problems.push(`This file does not have the sound of sample ${o.id} (${o.name}).`);
-    list.push([X.TYPE.PROGRAM, SLOT, X.asciiName(program.name) || NAME, X.programBytes(program)]);
+    for (const o of need.values()) if (now.out.has(o)) problems.push(o instanceof K.KProgram ? `The sound engine cannot play program ${o.id} (${o.name}).` : `Sample ${o.id} (${o.name}) does not go into the 64 MB of sample memory.`); else if (lost(o)) problems.push(`This file does not have the sound of sample ${o.id} (${o.name}).`);
+    if (root instanceof K.KSetup) list.push([X.TYPE.SETUP, SLOT, X.asciiName(root.name) || NAME, root.data]);
+    else { list.push([X.TYPE.PROGRAM, SLOT, X.asciiName(root.name) || NAME, X.programBytes(root)]); now.objects.delete(K.makeHash(SLOT, K.T_PROGRAM)); }
     return { message: { reset, sounds, objects: list, check: [...missing].map(h => [TYPES.get(K.hashType(h)), K.hashID(h)]) }, have: now, problems };
   }
   const kindOf = type => KIND[[...TYPES].find(t => t[1] === type)[0]];
@@ -75,9 +76,9 @@
         if (worker && !starting) return ctx.resume().then(() => ({ missing: [] }));
         return starting || (starting = open(select, say).catch(e => { close(); throw e; }).finally(() => { starting = null; }));
       },
-      /** loads a program; returns texts about what it needs and does not have */
-      async load(program, objects, used) {
-        const send = async () => { const p = plan(have, program, objects, used); have = nothing(); const absent = await ask('load', p.message, p.message.sounds.map(s => s[1].buffer)); have = p.have; return [...p.problems, ...absent.map(([t, id]) => `${kindOf(t)} ${id} is not in this file and is not a built-in one.`)]; };
+      /** loads a program or a setup; returns texts about what it needs and does not have */
+      async load(root, objects, uses) {
+        const send = async () => { const p = plan(have, root, objects, uses); have = nothing(); const absent = await ask('load', p.message, p.message.sounds.map(s => s[1].buffer)); have = p.have; return [...p.problems, ...absent.map(([t, id]) => `${kindOf(t)} ${id} is not in this file and is not a built-in one.`)]; };
         const before = have.objects.size;
         try { return await send(); } catch (e) { if (!worker) throw e; await ask('reset').catch(() => { }); have = nothing(); if (e.refused === undefined || !before) throw e; return send(); }   // the program memory was full
       },

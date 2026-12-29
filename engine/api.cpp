@@ -32,6 +32,9 @@ API int k2_sent(uint8_t* to, int most) { int n = 0; uint8_t b; while (n < most &
 API float* k2_audio(int side) { return audio[side]; }
 API void k2_render(int frames) { float* o[10] = {audio[0], audio[1]}; engine->render(o, frames); engine->midiOut([](int, const uint8_t* d, int n) { if (out_.size() < 1000000) out_.insert(out_.end(), d, d + n); }); }
 API const char* k2_screen() { text = engine->machine().screen(); return text.c_str(); }
+// the panel and the keyboard of the K2000. code: engine/src/k2/buttons.h; velocity 0: the key goes up
+API void k2_button(int code, int down) { engine->machine().scanner.button(uint8_t(code), down != 0); }
+API void k2_key(int note, int velocity) { engine->machine().scanner.key(uint8_t(note), uint8_t(velocity)); }
 API void k2_quiet(int on) { engine->machine().quiet = on != 0; }
 // the K2000 as it was at start, without what was loaded. The machine starts again; this takes 2 s of its time.
 API int k2_reset(const uint8_t* ram, size_t n) {

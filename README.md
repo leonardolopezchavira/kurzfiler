@@ -282,7 +282,7 @@ This function is new. We used the library on a Mac. We used only a simulated K20
 
 ### Hear programs without a K2000
 
-KurzFiler has a sound engine. It plays programs on your computer, and a K2000 is not necessary. It is the engine of [K2000 Reborn](https://github.com/rommix0/kurzweil-k2000-reborn). It operates as a K2000 with operating system 3.87 and 64 MB of sample memory.
+KurzFiler has a sound engine. It plays programs, keymaps and setups on your computer, and a K2000 is not necessary. It is the engine of [K2000 Reborn](https://github.com/rommix0/kurzweil-k2000-reborn). It operates as a K2000 with operating system 3.87 and 64 MB of sample memory.
 
 You must have the ROM files of a K2000. KurzFiler does not contain them. If you use K2000 Reborn, you can use the same folder. The names of the files are not important. These files are necessary:
 
@@ -294,7 +294,7 @@ You must have the ROM files of a K2000. KurzFiler does not contain them. If you 
 
 Do these steps:
 
-1. Open a program or a keymap, or select a program in the library.
+1. Open a program, a keymap or a setup, or select a program in the library.
 2. Click **Hear on Mac**. On Windows, click **Hear on Computer**.
 3. The first time, click **Select Folder** and select the folder with the ROM files. The engine then prepares its memory. This takes less than a minute, and only one time.
 4. Click **Hold Note**, or select **Play after each change** and change the program.
@@ -307,7 +307,7 @@ In the library, use the arrow keys or click other programs. KurzFiler plays each
 - The engine does not use the Orchestral and Contemporary ROMs.
 - KurzFiler keeps the location of the folder and the memory of the engine in its settings folder. It does not change your ROM files.
 
-This function is new, and it does not play setups. It is only in the application, not in a web browser.
+This function is new. It is only in the application, not in a web browser.
 
 ### Hear changes on a K2000
 
@@ -451,7 +451,7 @@ To install a new version, do the same procedure again. To remove KurzFiler, open
 | `app/k2-objects.js` | Changes keymaps, effects and samples from the form in a file to the form in the K2000, and the reverse. It operates in Node and in a web browser. |
 | `app/k2-sysex.js` | The MIDI System Exclusive messages of the K2000, and the session that keeps a copy of the program in the instrument. The session also lists, reads and saves programs, and sends keymaps, effects and samples. It operates in Node and in a web browser. |
 | `app/live-panel.js` | The bar that connects the program editor to a K2000. It also has the windows that open and save the programs of the K2000. |
-| `app/engine-player.js` | Finds what the sound engine needs to play a program, and starts the engine. |
+| `app/engine-player.js` | Finds what the sound engine needs to play a program or a setup, and starts the engine. |
 | `app/k2-engine.js`, `app/k2-engine-out.js`, `app/k2.wasm` | The sound engine and its connection to the sound output of the computer. |
 | `engine/` | The source code of `app/k2.wasm`, from K2000 Reborn. |
 | `app/program-editor.js` | The user interface of the program editor. |

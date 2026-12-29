@@ -638,7 +638,7 @@
   const live = window.createLivePanel($('#livebar'), {
     engine: host.engine,
     program: () => heard ? heard.program : keymapEditor.program() || (editor.isOpen() ? state.objects.get(editor.hash()) || null : null),
-    keymap: () => keymapEditor.isOpen() ? state.objects.get(keymapEditor.hash()) || null : null, note: () => keymapEditor.note(),
+    keymap: () => keymapEditor.isOpen() ? state.objects.get(keymapEditor.hash()) || null : null, setup: () => setupEditor.isOpen() ? state.objects.get(setupEditor.hash()) || null : null, note: () => keymapEditor.note(),
     // for a program of the library, the name of an object is not sufficient: many files have different objects with the same name
     changed: h => !!heard || state.first.get(h) !== state.objects.get(h), original: h => heard ? heard.objects.get(h) : state.first.get(h), waits: () => sampleEditor.isOpen(),
     objects: () => heard ? heard.objects : state.objects, label: () => heard ? heard.program.name.trim() || 'Program' : '', quiet: () => !!heard && heard.quiet, toast: (...a) => toast(...a), dialog: (...a) => dialog(...a),
@@ -1131,7 +1131,7 @@
       }
     },
     live: { enabled: () => (editor.isOpen() || keymapEditor.isOpen() || !!heard) && !sampleEditor.isOpen() && !live.busy(), run: () => live.toggle('synth') },
-    hearHere: { enabled: () => !!host.engine && commands.live.enabled(), run: () => live.toggle('here') },
+    hearHere: { enabled: () => !!host.engine && (commands.live.enabled() || (setupEditor.isOpen() && !sampleEditor.isOpen() && !live.busy())), run: () => live.toggle('here') },
     engineFiles: { enabled: () => !!host.engine && !live.busy(), run: () => live.engineSettings() },
     midiSettings: { enabled: () => !live.busy(), run: () => live.settings() },
     openFromSynth: { enabled: () => !live.busy(), run: () => live.openFromSynth() },
@@ -1191,7 +1191,7 @@
         <dt>Add Second File</dt><dd style="text-align:left">Shows two files side by side. Drag programs, keymaps or samples from one file to the other. KurzFiler also copies the objects that they use. Click the arrow adjacent to a program to see its layers. Drag a layer to a program to add it there. The commands are for the file that you clicked last.</dd>
         <dt>Edit Program</dt><dd style="text-align:left">Double-click a K2000 program. Drag a slider, or type a value and push ${F.enter}. Push an arrow key to change a value by one step. Hold Shift to change it by 10 steps. Push Esc to close the editor.</dd>
         <dt>New Program</dt><dd style="text-align:left">Makes a program with one layer that plays keymap 1, and opens it.</dd>
-        ${host.engine ? `<dt>${F.hear}</dt><dd style="text-align:left">Plays the program on this ${F.computer}, without a K2000. The ROM files of a K2000 are necessary. The first time, select the folder that contains them. In the library, KurzFiler plays each program that you select. To select a different folder, click Object, then Sound Engine.</dd>` : ''}
+        ${host.engine ? `<dt>${F.hear}</dt><dd style="text-align:left">Plays the program, keymap or setup on this ${F.computer}, without a K2000. The ROM files of a K2000 are necessary. The first time, select the folder that contains them. In the library, KurzFiler plays each program that you select. To select a different folder, click Object, then Sound Engine.</dd>` : ''}
         <dt>Hear on K2000</dt><dd style="text-align:left">While you edit a program, KurzFiler sends each change through MIDI to a copy in your K2000. The copy gets a free number, the highest one from 900 thru 999 if possible. It never replaces another program. If your K2000 does not have the keymaps, samples and effect of the program, click Send to send them.</dd>
         <dt>Edit Keymap</dt><dd style="text-align:left">Double-click a keymap. Click a key range to select it. Drag its edge to move it. To make a new range, drag across the keys. Then select a sample, or change the tuning and the volume.</dd>
         <dt>Edit Sample</dt><dd style="text-align:left">Double-click a sample. Drag the lines S (start), A (alt start), L (loop start) and E (end), or type a value. Push the Space bar to hear the sample. The loop changes while it plays.</dd>
