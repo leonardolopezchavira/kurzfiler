@@ -14,6 +14,7 @@ KurzFiler can do these tasks:
 - Find a program in all the files of a folder, and put programs from different files into one file.
 - Show two files side by side, and copy programs, layers, keymaps and samples from one file to the other.
 - Send the program to a K2000 through MIDI while you edit it. Thus, you can hear each change.
+- Play programs, keymaps and setups on your computer, without a K2000. The ROM files of a K2000 are [necessary for this](#hear-programs-without-a-k2000).
 - Open programs and setups from the memory of a K2000, edit them, and save them in the K2000 again.
 - Send and receive the keymaps, samples and effect of a program through MIDI.
 
@@ -28,6 +29,7 @@ The pictures and the key names in this document are for macOS. On Windows, there
 | **KurzFiler > About KurzFiler** | **Help > About KurzFiler** |
 | **Show in Finder** | **Show in Folder** |
 | **To a .KRZ file on this Mac** | **To a .KRZ file on this computer** |
+| **Hear on Mac** | **Hear on Computer** |
 
 **The Windows version is new.** We did tests of the installation, the files and the library on Windows. We also connected a K2000 to a computer with Windows 11. The K2000 played programs from the library correctly. We did not do a test of the other MIDI functions with a K2000 on Windows.
 
@@ -63,6 +65,7 @@ KurzFiler also has these functions that the original KurzFiler does not have:
 - Editors for programs, keymaps and samples.
 - A library with the programs of all your files.
 - A connection to a K2000 through MIDI.
+- A sound engine that plays programs without a K2000. You can play it with a MIDI keyboard.
 - Menus, file associations, **Open Recent**, and drag and drop.
 
 ### Program editor
@@ -78,6 +81,7 @@ The program editor changes the parameters of K2000 programs. Double-click a prog
 - The **Algorithm** tab also shows the envelopes that control the selected block. The **Envelopes** tab shows one large envelope. Click the name of an envelope to see it.
 - In the envelope graph, drag a point up or down to change the level. Drag it to the left or to the right to change the time.
 - To use a different algorithm, select its number or click **Show All**. KurzFiler keeps the functions that the new algorithm can also use.
+- To hear the program, click **Hear on Mac** or **Hear on K2000** below the editor. **Hear on Mac** operates only with the ROM files of a K2000. Refer to [Hear programs without a K2000](#hear-programs-without-a-k2000) and [Hear changes on a K2000](#hear-changes-on-a-k2000).
 - You can undo each change.
 - The **Save** button is at the top right. Click the arrow adjacent to it to see the other save functions.
 
@@ -85,7 +89,6 @@ The program editor changes the parameters of K2000 programs. Double-click a prog
 
 The editor has these limits:
 
-- The computer does not play the sound of a program. To hear it, connect a K2000. Refer to [Hear changes on a K2000](#hear-changes-on-a-k2000).
 - It edits only K2000 programs. KurzFiler keeps programs for the K2500 and the K2600, but the editor does not open them.
 - KurzFiler does not change a program that contains unknown data. When you open this program in the editor, KurzFiler shows a message.
 
@@ -186,7 +189,8 @@ When you copy a setup to a different file, its programs come with it. When you d
 
 The editor has these limits:
 
-- KurzFiler does not send each change to the K2000 while you edit a setup. Save the setup to hear it.
+- To hear the setup while you edit it, click **Hear on Mac**. Refer to [Hear programs without a K2000](#hear-programs-without-a-k2000).
+- KurzFiler does not send each change to the K2000 while you edit a setup. To hear the setup on the K2000, save it there.
 - KurzFiler cannot edit the setups of the K2500 and the K2600. It keeps them as they are.
 
 This function is new. We did a test with a K2000 that has OS 3.87. KurzFiler made a setup, saved it in a file, opened it again and sent it to the K2000. We used only a simulated K2000 for the other tests.
@@ -262,7 +266,7 @@ KurzFiler keeps favorites, tags and notes in one file on your computer. On macOS
 
 Select a program and click **Hear on K2000**. KurzFiler sends a copy of the program to a free program number, and does not open its file. Read [Hear changes on a K2000](#hear-changes-on-a-k2000) before you do this for the first time.
 
-Then use the arrow keys, or click other programs. The K2000 plays each program that has the text **Built-in sounds**. For a program with samples, click **Hear on K2000**. To set the note, use the field at the bottom right. To stop this function, clear **Play as you select**.
+Then use the arrow keys, or click other programs. KurzFiler sends each program that has the text **Built-in sounds**, and you can play it on the K2000. For a program with samples, click **Hear on K2000**. To set the note, use the field at the bottom right. To hear a note for each program that you select, select **Play a note when you select**.
 
 If the K2000 does not have the keymaps, samples and effect of the program, KurzFiler asks before it sends them. Samples can take many minutes. These objects stay in the K2000. When its memory is full, delete the objects on the K2000 that you do not need.
 
@@ -279,6 +283,54 @@ Many files contain the same programs. KurzFiler shows such programs one time. Th
 KurzFiler keeps the results on your computer. When you open the library again after a start, KurzFiler reads only new and changed files. To do this at a different time, click **Look for New Files**.
 
 This function is new. We used the library on a Mac. We used only a simulated K2000 for the test of **Hear on K2000** in the library. The library is only in the application, not in a web browser.
+
+### Hear programs without a K2000
+
+![The bar below the editor shows that the Mac plays the program](docs/screenshot-hear-on-mac.png)
+
+KurzFiler has a sound engine. It plays programs, keymaps and setups on your computer, and a K2000 is not necessary. It is the engine of [K2000 Reborn](https://github.com/rommix0/kurzweil-k2000-reborn). It operates as a K2000 with operating system 3.87 and 64 MB of sample memory.
+
+**Hear on Mac operates only with the ROM files of a K2000.** On Windows, the name of this function is **Hear on Computer**. KurzFiler does not contain the ROM files, and we cannot supply them. If you use K2000 Reborn, you can use the same folder. Without these files, all the other functions of KurzFiler operate.
+
+These 14 files are necessary:
+
+| ROM | Files | Size of each file |
+|---|---|---|
+| Operating system, version 3.87 | 2 (high and low) | 512 KB |
+| Setup ROM, version 6.0 | 2 (high and low) | 256 KB |
+| Sound ROM: parts 1, 2, 3 and 4 | 8 (high and low for each part) | 1 MB |
+| Effects processor | 1 | 64 KB |
+| Character set of the display | 1 | 1 KB |
+
+As an alternative to setup ROM 6.0, you can use version 1.2, version 1.0 or K2VX 5.00. The setup ROM contains the built-in programs and keymaps. Thus, the built-in sounds are not the same with each version.
+
+These files are optional. They are necessary only for programs that use the sounds of these ROMs:
+
+| ROM | Files | Size of each file |
+|---|---|---|
+| Orchestral ROM | 4 | 2 MB |
+| Contemporary ROM | 4 | 2 MB |
+| Setup ROM K2VX 5.00, necessary for the two ROMs above | 2 (high and low) | 512 KB |
+
+Put all the files in one folder. Subfolders are permitted. The names of the files are not important, because KurzFiler examines the contents. The contents must be the same as in these ROM versions. If a necessary file is not in the folder, KurzFiler shows its name.
+
+Do these steps:
+
+1. Open a program, a keymap or a setup, or select a program in the library.
+2. Click **Hear on Mac**. On Windows, click **Hear on Computer**.
+3. The first time, click **Select Folder** and select the folder with the ROM files. The engine then prepares its memory. This takes less than a minute, and only one time.
+4. Play your MIDI keyboard. As an alternative, click **Hold Note**, or select **Play after each change** and change the program.
+
+In the library, use the arrow keys or click other programs. KurzFiler loads each program that you select, also a program with samples. Then you can play it. To hear a note for each program that you select, select **Play a note when you select**.
+
+- KurzFiler loads the keymaps, the samples and the effect of the program from its file. A program with small samples starts in less than a second. A program with 64 MB of samples can take one or two seconds.
+- If the program uses an object that the file and the engine do not have, KurzFiler shows a message.
+- KurzFiler uses all the MIDI inputs of the computer and all MIDI channels. It uses the notes, the wheels, the pressure and the pedals, but not the program changes. You can also play the keyboard of a K2000. Then the K2000 also plays its own sound.
+- To select a different folder with ROM files, click **Object > Sound Engine**.
+- With the optional ROM files, the engine plays programs that your K2000 cannot play without these ROMs.
+- KurzFiler keeps the location of the folder and the memory of the engine in its settings folder. It does not change your ROM files.
+
+This function is new. We used it on a Mac with programs from the library and a MIDI keyboard. We did not do a test of the sound on Windows. The function is only in the application, not in a web browser.
 
 ### Hear changes on a K2000
 
@@ -381,6 +433,10 @@ For Windows:
 
 - A 64-bit computer with Windows 10 or Windows 11.
 
+For **Hear on Mac** and **Hear on Computer**:
+
+- The ROM files of a K2000. Refer to [the list of the files](#hear-programs-without-a-k2000).
+
 ## Installation on macOS
 
 Apple did not notarize this application. Thus, macOS stops the application the first time that you open it. Do this procedure to open it.
@@ -422,6 +478,9 @@ To install a new version, do the same procedure again. To remove KurzFiler, open
 | `app/k2-objects.js` | Changes keymaps, effects and samples from the form in a file to the form in the K2000, and the reverse. It operates in Node and in a web browser. |
 | `app/k2-sysex.js` | The MIDI System Exclusive messages of the K2000, and the session that keeps a copy of the program in the instrument. The session also lists, reads and saves programs, and sends keymaps, effects and samples. It operates in Node and in a web browser. |
 | `app/live-panel.js` | The bar that connects the program editor to a K2000. It also has the windows that open and save the programs of the K2000. |
+| `app/engine-player.js` | Finds what the sound engine needs to play a program or a setup, and starts the engine. |
+| `app/k2-engine.js`, `app/k2-engine-out.js`, `app/k2.wasm` | The sound engine and its connection to the sound output of the computer. |
+| `engine/` | The source code of `app/k2.wasm`, from K2000 Reborn. |
 | `app/program-editor.js` | The user interface of the program editor. |
 | `app/k2-keymap.js` | The key ranges, the velocity ranges and the ROM samples for the keymap editor. It operates in Node and in a web browser. |
 | `app/keymap-editor.js` | The user interface of the keymap editor. |
@@ -477,7 +536,7 @@ To start the application from the source code, install Electron. Then type `elec
 
 The tests compare the results of this application with the results of the original KurzFiler. The test harness `test/Ref.java` operates the original KurzFiler classes without a user interface. The script `difftest.js` compares their output with the output of this application. Where possible, it compares the files byte by byte.
 
-Eighteen tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `keymaptest.js` does tests of the keymap functions. `keymapeditortest.js` operates the keymap editor in a web browser. `copytest.js` does tests of the copy function. `twofilestest.js` operates two files side by side in a web browser. `sampletest.js` does tests of the sample functions. `sampleeditortest.js` operates the sample editor in a web browser. `setuptest.js` does tests of the setup functions. `setupeditortest.js` operates the setup editor in a web browser. `librarytest.js` does tests of the library functions. `librarypaneltest.js` operates the library in a web browser. `platformtest.js` does tests of the differences between macOS and Windows. `windowstest.js` operates the installed application on a Windows computer. `livetest.js`, `livepaneltest.js`, `synthtest.js` and `sendtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
+Twenty tests do not use the original KurzFiler. `programtest.js` does tests of the program parameters. `editortest.js` operates the program editor in a web browser. `keymaptest.js` does tests of the keymap functions. `keymapeditortest.js` operates the keymap editor in a web browser. `copytest.js` does tests of the copy function. `twofilestest.js` operates two files side by side in a web browser. `sampletest.js` does tests of the sample functions. `sampleeditortest.js` operates the sample editor in a web browser. `setuptest.js` does tests of the setup functions. `setupeditortest.js` operates the setup editor in a web browser. `librarytest.js` does tests of the library functions. `librarypaneltest.js` operates the library in a web browser. `platformtest.js` does tests of the differences between macOS and Windows. `windowstest.js` operates the installed application on a Windows computer. `livetest.js`, `livepaneltest.js`, `synthtest.js` and `sendtest.js` do tests of the MIDI connection with a simulated K2000 (`fake-k2000.js`). `enginetest.js` does tests of the sound engine. `engineapptest.js` does the same in the application. These two tests need the ROM files of a K2000. Without them, `enginetest.js` does only its first part. To examine your files with `editortest.js`, type a folder for screenshots after its name. Then type the names of the files.
 
 ```sh
 node test/programtest.js
@@ -488,6 +547,8 @@ node test/sampletest.js
 node test/setuptest.js
 node test/librarytest.js
 node test/platformtest.js
+node test/enginetest.js path/to/roms
+node test/engineapptest.js path/to/electron path/to/roms # Playwright for Node is necessary
 node test/editortest.js    # Playwright for Node is necessary
 node test/keymapeditortest.js # Playwright for Node is necessary
 node test/twofilestest.js  # Playwright for Node is necessary
@@ -517,13 +578,13 @@ The GitHub workflow `.github/workflows/release.yml` builds the DMG file on a mac
 To make a release, do these steps:
 
 1. Set the new version number in `app/package.json`.
-2. Write the release text in `docs/release-notes/v<version>.md`. For example, `docs/release-notes/v2.9.0.md`.
+2. Write the release text in `docs/release-notes/v<version>.md`. For example, `docs/release-notes/v2.10.0.md`.
 3. Commit the changes and push them to `main`.
 4. Make a tag with the same version number, and push it:
 
    ```sh
-   git tag v2.9.0
-   git push origin v2.9.0
+   git tag v2.10.0
+   git push origin v2.10.0
    ```
 
 The workflow builds the two files and publishes the release. It adds the SHA-256 checksums to the release text.
@@ -531,7 +592,7 @@ The workflow builds the two files and publishes the release. It adds the SHA-256
 As an alternative to step 4, make the tag on the GitHub website:
 
 1. Open the **Releases** page of the repository, and click **Draft a new release**.
-2. Type the new tag, for example `v2.9.0`. Make sure that the target is `main`.
+2. Type the new tag, for example `v2.10.0`. Make sure that the target is `main`.
 3. Click **Publish release**.
 
 The workflow then adds the title, the release text and the two files to this release. The release does not have these files until the workflow is completed.
@@ -558,5 +619,7 @@ Copyright © 2026 leonardolopezchavira.
 This program is free software. The **GNU General Public License, version 3**, or (at your option) a later version, applies to it. Under the terms of this license, you can distribute the program again and you can change it. Refer to the [LICENSE](LICENSE) file.
 
 This program comes from [KurzFiler](https://github.com/SpotlightKid/kurzfiler), © 2001–2008 Marc Halbrügge and Sven Thoennissen. The original KurzFiler has the GNU GPL version 2 or (at your option) a later version. Because of the "or a later version" clause, you can distribute this version under GPLv3.
+
+The sound engine comes from [K2000 Reborn](https://github.com/rommix0/kurzweil-k2000-reborn). The **GNU Affero General Public License, version 3**, applies to the folder [engine](engine) and to the file `app/k2.wasm`, which we make from this folder. Refer to [engine/LICENSE](engine/LICENSE).
 
 Kurzweil, K2000, K2500 and K2600 are trademarks of their owners. This project has no relation with these owners.

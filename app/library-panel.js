@@ -22,7 +22,7 @@
   };
 
   /**
-   * el: the section for the list. host: { toolbar, host: { load, choose, scan, onProgress, show, loadMarks, saveMarks } or null, open(path, id), hear(path, id), selected(path, id): a program that needs only built-in sounds, or no program, add(path, id), collecting(): the number of programs in the new file or null, seconds(bytes): time to send samples, changed(), toast, dialog, fmtBytes }
+   * el: the section for the list. host: { toolbar, host: { load, choose, scan, onProgress, show, loadMarks, saveMarks } or null, open(path, id), hear(path, id, 'here' or 'synth'), selected(path, id, builtIn): the selected program, and if it needs only built-in sounds; or no program, hereText: the text of the button that plays a program on this computer, or '', add(path, id), collecting(): the number of programs in the new file or null, seconds(bytes): time to send samples, changed(), toast, dialog, fmtBytes }
    */
   window.createLibrary = function (el, host) {
     const disk = host.host;
@@ -69,7 +69,7 @@
       wrap.scrollTop = 0; render(); reveal();
     }
     /** the rows stay in the page: with new rows, a second click would not be a double-click */
-    function pick(e) { if (!same(picked, e)) tagging = false; picked = e; reveal(); for (const tr of body.querySelectorAll('tr[data-row]')) tr.classList.toggle('sel', same(rows[+tr.dataset.row], e)); renderInfo(); if (e.need === 'rom') host.selected(abs(e.file), e.p.id); else host.selected(null); }
+    function pick(e) { if (!same(picked, e)) tagging = false; picked = e; reveal(); for (const tr of body.querySelectorAll('tr[data-row]')) tr.classList.toggle('sel', same(rows[+tr.dataset.row], e)); renderInfo(); if (e.need === 'other') host.selected(null); else host.selected(abs(e.file), e.p.id, e.need === 'rom'); }
     function reveal() {
       const i = picked ? rows.findIndex(e => same(e, picked)) : -1; if (i < 0) return;
       const top = i * ROW, room = wrap.clientHeight - $('thead', el).offsetHeight;
@@ -140,7 +140,7 @@
       const own = data.files.find(f => f.path === e.file).programs, near = own.filter(p => p.id !== e.p.id), why = reason(e), m = mark(e), n = host.collecting();
       const send = e.need === 'other' ? '' : e.p.layers > 3 ? 'It has more than 3 layers. Set the MIDI channel to the drum channel of the K2000 to hear it.' : e.p.ram ? `If the K2000 does not have its samples, KurzFiler sends them first: ${host.seconds(e.p.ram)}.` : '';
       info.innerHTML = `<div class="insp-head"><div class="lib-head"><div class="insp-title">${esc(e.p.name) || '<i>unnamed</i>'}</div>${starButton(e, 'id="lib-fav" data-lib="star"')}</div><div class="insp-sub">Program ${e.p.id} · ${count(e.p.layers, 'layer')} · ${needText(e).replace(/^[A-Z](?!\d)/, c => c.toLowerCase())}</div></div>
-        <button type="button" class="btn edit" id="lib-hear" data-lib="hear" ${e.need === 'other' ? 'disabled' : ''}>Hear on K2000</button>${send ? `<p class="hint lib-send">${send}</p>` : ''}
+        ${host.hereText ? `<button type="button" class="btn edit" id="lib-here" data-lib="here" ${e.need === 'other' ? 'disabled' : ''}>${host.hereText}</button>` : ''}<button type="button" class="btn${host.hereText ? '' : ' edit'}" id="lib-hear" data-lib="hear" ${e.need === 'other' ? 'disabled' : ''}>Hear on K2000</button>${send ? `<p class="hint lib-send">${send}</p>` : ''}
         <div class="lib-two"><button type="button" class="btn" id="lib-open" data-lib="open">Open</button><button type="button" class="btn" id="lib-add" data-lib="add">${n === null ? 'Add to New File' : 'Add to File'}</button></div>
         ${n === null ? '' : `<p class="hint lib-send">The new file has ${count(n, 'program')}. To see and save it, click <b>Objects</b>.</p>`}${why ? `<p class="lib-why">${ICONS[e.need]}<span>${why}</span></p>` : ''}
         <div class="card"><h4>${files.size === 1 ? 'File' : 'Found in ' + files.size + ' files'}</h4>${[...files].map(([f, id]) => `<button type="button" class="lib-file" data-lib-file="${esc(f)}" data-id="${id}" title="Open this file"><b>${esc(baseName(f))}</b><small>${esc(f.split('/').slice(0, -1).join(' › ') || 'Not in a subfolder')}</small></button>`).join('')}
@@ -204,7 +204,8 @@
       async choose() { const d = await disk.choose(); if (d) await scan(d); },
       scan: () => data && scan(data.folder),
       open: () => picked && open(picked.file, picked.p.id),
-      hear: () => picked && host.hear(abs(picked.file), picked.p.id),
+      hear: () => picked && host.hear(abs(picked.file), picked.p.id, 'synth'),
+      here: () => picked && host.hear(abs(picked.file), picked.p.id, 'here'),
       add: async () => { if (picked) { await host.add(abs(picked.file), picked.p.id); renderInfo(); } },
       star: () => picked && star(picked),
       tag() { tagging = true; renderInfo(); $('#lib-tag', info).focus(); },

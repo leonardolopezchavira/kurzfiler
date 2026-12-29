@@ -1,4 +1,4 @@
-/* KurzFiler for macOS — the bar that connects the program editor and the keymap editor to a K2000 through MIDI. GPL v3 or later. */
+/* KurzFiler for macOS — the bar that plays the program or keymap of the editor, on a K2000 through MIDI or with the sound engine. GPL v3 or later. */
 (function () {
   'use strict';
   const K = window.KRZ, P = window.K2P, M = window.K2M, U = window.K2U, X = window.K2X, O = window.K2O, F = window.KFP;
@@ -7,10 +7,10 @@
   const KEY = 'kf-midi';
   const LIKELY = /um-?one/i;      // chosen without a question if it is there
 
-  /** host: { program(): the program in the editor (or the one that plays the keymap in the keymap editor) or null, keymap(): the keymap in the keymap editor or null,
-   *   note(): { lo, hi, velocity } of its selected keys or null, changed(hash): true if the user made or changed this object, original(hash): the object before that, waits(): true while nothing must be sent, objects(): Map, dialog, toast, openPrograms(list), openFile(), saveFile(program, related), savedToSynth(), opened(), sync(), label(): the name of a program from the library that plays, or '', quiet(): true if the user only moves through the library, so that no question must open } */
+  /** host: { program(): the program in the editor (or the one that plays the keymap in the keymap editor) or null, keymap(): the keymap in the keymap editor or null, setup(): the setup in the setup editor or null,
+   *   note(): { lo, hi, velocity } of its selected keys or null, changed(hash): true if the user made or changed this object, original(hash): the object before that, waits(): true while nothing must be sent, objects(): Map, dialog, toast, openPrograms(list), openFile(), saveFile(program, related), savedToSynth(), opened(), sync(), label(): the name of a program from the library that plays, or '', quiet(): true if the user only moves through the library, so that no question must open, engine: the sound engine (engine-player.js) or null } */
   window.createLivePanel = function (el, host) {
-    const cfg = { out: null, in: null, channel: 1, dev: 0, reselect: true, note: 'C4', repeat: false, browse: true, accepted: false, saved: null, savedKeymap: null };
+    const cfg = { out: null, in: null, channel: 1, dev: 0, reselect: true, note: 'C4', repeat: false, selectNote: false, accepted: false, saved: null, savedKeymap: null };
     try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { }
     const store = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { } };
 
@@ -30,7 +30,10 @@
     let names = new Map();          // "type.id" -> name of a keymap or effect in the K2000 that this document uses
     const log = [];
     const addLog = t => { log.push(new Date().toLocaleTimeString('en-GB') + '  ' + t); if (log.length > 400) log.shift(); };
-    const isOn = () => !!session;
+    const E = host.engine || null;
+    let here = false;               // the sound engine plays, not the K2000
+    let wanted = null, loading = false;   // for the sound engine: the program to load next, and if one loads now
+    const isOn = () => !!session || here, where = () => here ? 'here' : session ? 'synth' : null;
 
     // ---------------------------------------------------------------- MIDI ports
     const ports = map => [...map.values()].filter(p => p.state !== 'disconnected');
@@ -40,6 +43,7 @@
       try { midi = await navigator.requestMIDIAccess({ sysex: true }); }
       catch (e) { throw new Error('KurzFiler cannot use MIDI: ' + e.message); }
       midi.addEventListener('statechange', e => {
+        if (here) listen();
         if (session && e.port.state === 'disconnected' && (e.port.id === out.id || e.port.id === input.id)) { stop(); state = 'stopped'; detail = 'The MIDI interface was disconnected.'; render(); }
       });
       return midi;
@@ -51,11 +55,12 @@
     }
 
     // ---------------------------------------------------------------- start and stop
-    async function toggle() {
-      if (session) return stop();
-      if (starting || busy) return;
+    /** starts to play on the K2000 ('synth') or with the sound engine ('here'), or stops if it plays there */
+    async function toggle(to) {
+      const was = where(); if (was) stop();
+      if ((was && (!to || was === to)) || starting || busy) return;
       starting = true;
-      try { await start(); } catch (e) { state = 'stopped'; detail = e.message; } finally { starting = false; render(); }
+      try { await (to === 'here' ? startHere() : start()); } catch (e) { state = 'stopped'; detail = e.message; } finally { starting = false; render(); }
     }
     async function start() {
       if (!host.program()) return;
@@ -72,10 +77,72 @@
       addLog('Start: out "' + out.name + '", in "' + input.name + '", channel ' + cfg.channel + ', SysEx ID ' + cfg.dev + (cfg.reselect ? ', selects again after each change' : ''));
       const s = session = newSession({
         status: (st, d) => { state = st; detail = d || ''; if (st === 'stopped' && session === s) { session = null; release(); } render(); },
-        sent: () => { if (host.label() ? cfg.browse : cfg.repeat) { clearTimeout(repeatTimer); repeatTimer = setTimeout(playAgain, 250); } }
+        sent: () => { if (host.label() ? cfg.selectNote || !host.quiet() : cfg.repeat) { clearTimeout(repeatTimer); repeatTimer = setTimeout(playAgain, 250); } }
       });
       last = null; lastKeymap = null; edited = null; placed = new Map(); checked = null; missing = []; lacks = []; declined.clear(); heard.clear(); places = new Map(); state = 'searching'; detail = '';
       follow();
+    }
+    // ---------------------------------------------------------------- the sound engine
+    const keyboards = new Map();    // the MIDI inputs that play the sound engine: id -> port
+    /** The notes, wheels and pedals of all MIDI inputs go to the sound engine, from each channel. A program change does not, because the bar selects the program. */
+    const fromKeyboard = e => {
+      const [status, a, b = 0] = e.data, type = status & 0xf0; if (!here || status < 0x80 || type === 0xc0 || type === 0xf0 || (type === 0xb0 && (a === 0 || a === 32))) return;
+      E.send(type === 0xd0 ? [type, a] : [type, a, b]);
+    };
+    async function listen() {
+      try { await access(); } catch (e) { addLog(e.message); return; }
+      if (!here) return;
+      const now = ports(midi.inputs); for (const [id, p] of keyboards) if (!now.includes(p)) { p.removeEventListener('midimessage', fromKeyboard); keyboards.delete(id); }
+      await Promise.all(now.filter(p => !keyboards.has(p.id)).map(async p => {
+        keyboards.set(p.id, p); p.addEventListener('midimessage', fromKeyboard);
+        try { await p.open(); } catch (e) { p.removeEventListener('midimessage', fromKeyboard); keyboards.delete(p.id); addLog(`"${p.name}" is not available: ${e.message}`); }
+      }));
+      if (here) render(); else deaf();
+    }
+    function deaf() { for (const p of keyboards.values()) p.removeEventListener('midimessage', fromKeyboard); keyboards.clear(); }
+    const listening = () => { const l = [...keyboards.values()]; return !l.length ? '' : ' · MIDI from ' + (l.length < 3 ? l.map(p => p.name).join(' and ') : l.length + ' inputs'); };
+    /** the object that the bar plays: a program, or for the sound engine also a setup */
+    const current = () => host.program() || (E && !session && host.setup ? host.setup() : null);
+    const usesOf = o => o instanceof K.KSetup ? [...U.programs(o).map(id => K.makeHash(id, K.T_PROGRAM)), ...(U.get(o, U.ALL, 'effect') ? [P.effectHash(U.get(o, U.ALL, 'effect'))] : [])] : P.whyNotEditable(o) ? o.dependants() : needs(o).map(n => hashOf(n[0], n[1]));
+    async function startHere() {
+      if (!current()) return;
+      state = 'searching'; if (!await startEngine(false)) { state = 'off'; detail = ''; return; }
+      if (!current()) { state = 'off'; detail = ''; return; }
+      here = true; last = null; lastKeymap = null; edited = null; missing = []; lacks = []; wanted = null; state = 'sending'; detail = '';
+      follow(); listen();
+    }
+    /** starts the engine, and asks for the folder with the ROM files if that is necessary; false after Cancel */
+    async function startEngine(select) {
+      const say = t => { detail = t; render(); };
+      for (let r = await E.start(select, say); ; r = await E.start(true, say)) {
+        if (r && !r.missing.length) return true;
+        say('The sound engine needs the ROM files of a K2000.');
+        if (!await askForFolder(r)) return false;
+      }
+    }
+    const askForFolder = r => host.dialog('Sound Engine', `<p>The sound engine of KurzFiler plays programs, keymaps and setups on this ${F.computer}, without a K2000. It is the engine of K2000 Reborn, and it operates as a K2000 with 64 MB of sample memory.</p>
+      ${r ? `<p class="ks-error">The folder does not have these ROM files:</p>${list(r.missing)}` : `<p>It operates only with these ROM files of a K2000: the operating system 3.87 (2 files), the setup ROM 6.0 (2 files), the sound ROM (8 files), the effects processor (1 file) and the character set of the display (1 file). You can use the folder that you use for K2000 Reborn.</p>`}
+      <p class="hint">The names of the files are not important. KurzFiler only reads them. It does not come with ROM files.</p>`, [{ label: 'Cancel', cancel: true }, { label: 'Select Folder…', primary: true }]);
+    /** the user selects the ROM files again */
+    async function engineSettings() {
+      if (starting || !await askForFolder(null)) return;
+      if (here) stop();
+      starting = true; state = 'searching';
+      try { if (await startEngine(true)) host.toast('The sound engine is ready'); state = 'off'; detail = ''; } catch (e) { state = 'stopped'; detail = e.message; } finally { starting = false; render(); }
+    }
+    if (E) E.onFail(e => { if (here) { stop(); state = 'stopped'; detail = e.message; render(); } });
+    /** loads the newest program. A change that comes while the engine loads waits, and only the last one goes. */
+    async function sendHere(p) {
+      wanted = p; if (loading) return; loading = true;
+      try {
+        while (here && wanted) {
+          const q = wanted; wanted = null; state = 'sending'; render();
+          const problems = await E.load(q, host.objects(), usesOf);
+          if (!here) return;
+          if (!wanted) { missing = problems; state = 'ready'; render(); if (host.label() ? cfg.selectNote || !host.quiet() : cfg.repeat) { clearTimeout(repeatTimer); repeatTimer = setTimeout(playAgain, 60); } }
+        }
+      } catch (e) { if (here) { stop(); state = 'stopped'; detail = e.message; render(); } }
+      finally { loading = false; if (here && wanted) sendHere(wanted); }
     }
     /** opens the ports; false if the user did not choose them */
     async function connect() {
@@ -510,6 +577,7 @@
     function use(kept) { forget(); if (kept) { origins = kept.origins; setups = kept.setups; names = kept.names; for (const [k, v] of kept.sentTo) sentTo.set(k, v); for (const [k, v] of kept.sentSounds) sentSounds.set(k, v); } }
 
     function stop() {
+      if (here) { noteOff(); E.up(); deaf(); held = false; here = false; wanted = null; state = 'off'; detail = ''; missing = []; edited = null; render(); return; }
       if (!session) return;
       const slot = session.slot, kept = session.have;
       session.stop(); session = null; release();
@@ -522,14 +590,14 @@
     /** called after each change of the document: sends the program of the editor if it is a new one */
     function follow() {
       if (host.waits()) { el.hidden = true; return; } // the sample editor is open: a sample is too slow to follow each change
-      const p = host.program(), open = host.keymap(); if (open) edited = open.hash;
+      const p = current(), open = host.keymap(); if (open) edited = open.hash;
       const k = edited === null ? null : host.objects().get(edited) || null;
       el.hidden = !p;
       if (!p) { if (held) { noteOff(); held = false; } last = null; render(); return; }
-      const samples = session ? samplesKey(p) : '';
+      const samples = isOn() ? samplesKey(p) : '';
       if (p === last && k === lastKeymap && samples === lastSamples) { if (!busy) render(); return; }
       last = p; lastKeymap = k; lastSamples = samples;
-      if (session) send(p);
+      if (here) sendHere(p); else if (session) send(p);
       render();
     }
 
@@ -772,20 +840,22 @@
 
     // ---------------------------------------------------------------- notes
     function noteNumber() { try { const n = K.parseNote(cfg.note); return n >= 0 && n <= 127 ? n : 60; } catch (e) { return 60; } }
-    function noteOff() {
-      clearTimeout(noteTimer); clearTimeout(repeatTimer);
+    function noteOff() { clearTimeout(repeatTimer); noteEnd(); }
+    /** ends a short note. The next note can be on its way already, so its timer stays. */
+    function noteEnd() {
+      clearTimeout(noteTimer);
       if (sounding) { try { sounding.port.send([0x80 | sounding.channel, sounding.note, 64]); } catch (e) { } sounding = null; }
     }
     function noteOn(note, velocity) {
       noteOff();
-      sounding = { port: out, channel: cfg.channel - 1, note: note ?? noteNumber() };
-      out.send([0x90 | sounding.channel, sounding.note, velocity || 100]);
+      sounding = { port: here ? E : out, channel: here ? 0 : cfg.channel - 1, note: note ?? noteNumber() };
+      sounding.port.send([0x90 | sounding.channel, sounding.note, velocity || 100]);
     }
     /** plays a short note; false if there is no connection */
-    function play(note, velocity) { if (!session) return false; held = false; noteOn(note, velocity); noteTimer = setTimeout(noteOff, 800); render(); return true; }
+    function play(note, velocity) { if (!isOn()) return false; held = false; noteOn(note, velocity); noteTimer = setTimeout(noteEnd, 800); render(); return true; }
     /** In the keymap editor, the note must be one of the selected keys. Otherwise the change would not be heard. */
-    function playAgain() { if (!session) return; const k = host.note(), n = noteNumber(); if (k && !held) noteOn(n >= k.lo && n <= k.hi ? n : Math.floor((k.lo + k.hi) / 2), k.velocity); else noteOn(); if (!held) noteTimer = setTimeout(noteOff, 800); }
-    function hold() { if (!session) return; held = !held; if (held) noteOn(); else noteOff(); render(); }
+    function playAgain() { if (!isOn()) return; const k = host.note(), n = noteNumber(); if (k && !held) noteOn(n >= k.lo && n <= k.hi ? n : Math.floor((k.lo + k.hi) / 2), k.velocity); else noteOn(); if (!held) noteTimer = setTimeout(noteEnd, 800); }
+    function hold() { if (!isOn()) return; held = !held; if (held) noteOn(); else noteOff(); render(); }
 
     // ---------------------------------------------------------------- settings
     async function settings() {
@@ -803,7 +873,7 @@
       if (!(Number.isInteger(r.dev) && r.dev >= 0 && r.dev <= 127)) { host.toast('The SysEx ID must be 0 to 127.', true); return false; }
       const changed = Object.keys(r).some(k => r[k] !== cfg[k]);
       Object.assign(cfg, r); store();
-      if (changed && session) { stop(); await toggle(); }
+      if (changed && session) { stop(); await toggle('synth'); }
       return true;
     }
 
@@ -818,31 +888,36 @@
     function statusText() {
       if (busy) return busy;
       const n = session && session.slot;
+      const what = host.label() || (host.keymap() ? 'the keymap' : current() instanceof K.KSetup ? 'the setup' : 'the program');
+      if (here || (starting && detail)) return detail || (state === 'sending' ? 'Loading' : 'Playing') + ' ' + what + ` on this ${F.computer}` + (state === 'sending' ? '…' : listening());
       switch (state) {
         case 'searching': return 'Looking for a free program number and the keymaps in the K2000…';
         case 'sending': case 'ready': return n ? (host.label() ? host.label() + ': program' : 'Program') + ` ${n} in the K2000, channel ${cfg.channel}` + otherBank() : 'Connecting…';
         case 'blocked': return 'The K2000 has this program open in its own editor. Push EXIT there until you see Program mode.';
         case 'stopped': return detail;
       }
+      if (E) return detail || 'Play ' + what + ` on this ${F.computer}` + (current() instanceof K.KSetup ? '' : ' or on your K2000') + (host.label() ? '.' : ' while you edit it.');
       return detail || (host.label() ? 'Play ' + host.label() + ' on your K2000.' : host.keymap() ? 'Play the keymap on your K2000 while you edit it.' : 'Play the program on your K2000 while you edit it.');
     }
-    el.innerHTML = `<i class="lv-dot"></i><span id="lv-text" role="status"></span><button class="btn small" type="button" data-cmd="live" id="lv-main"></button><span id="lv-missing"></span><span class="tb-flex"></span>
+    el.innerHTML = `<i class="lv-dot"></i><span id="lv-text" role="status"></span>${E ? '<button class="btn small" type="button" data-cmd="hearHere" id="lv-here"></button>' : ''}<button class="btn small" type="button" data-cmd="live" id="lv-main"></button><span id="lv-missing"></span><span class="tb-flex"></span>
       <button class="btn small" type="button" id="lv-hold"></button><input type="text" class="pe-val" id="lv-note" aria-label="Note" spellcheck="false" autocomplete="off">
       <label class="lv-repeat"><input type="checkbox" id="lv-repeat"> <span></span></label><button class="btn small" type="button" data-cmd="midiSettings">MIDI Settings…</button>`;
     function render() {
       const on = isOn();
-      el.dataset.state = on ? state : state === 'stopped' ? 'stopped' : 'off';
-      $('#lv-main', el).textContent = on ? 'Stop' : 'Hear on K2000';
-      $('#lv-main', el).classList.toggle('primary', !on);
-      $('#lv-main', el).disabled = !!busy;
+      el.dataset.state = on || (starting && state === 'searching') ? state : state === 'stopped' ? 'stopped' : 'off';
+      $('#lv-main', el).textContent = session ? 'Stop' : 'Hear on K2000'; $('#lv-main', el).hidden = here || (!session && current() instanceof K.KSetup);
+      $('#lv-main', el).classList.toggle('primary', !on && !E);
+      $('#lv-main', el).disabled = !!busy || starting;
+      if (E) { const b = $('#lv-here', el); b.textContent = here ? 'Stop' : F.hear; b.hidden = !!session; b.classList.toggle('primary', !on); b.disabled = !!busy || starting; }
       const t = $('#lv-text', el), text = statusText(); if (t.textContent !== text) { t.textContent = text; t.title = text; }
       const m = $('#lv-missing', el); m.hidden = !missing.length;
-      m.innerHTML = missing.length ? `<button class="btn small" type="button" id="lv-why">${missing.length === 1 ? '1 object does' : missing.length + ' objects do'} not match…</button>` : '';
+      m.innerHTML = missing.length ? `<button class="btn small" type="button" id="lv-why">${missing.length === 1 ? '1 object' + (here ? ' is' : ' does') : missing.length + ' objects' + (here ? ' are' : ' do')} ${here ? 'missing' : 'not match'}…</button>` : '';
       const h = $('#lv-hold', el); h.textContent = held ? '■ Stop Note' : '▶ Hold Note'; h.disabled = !on;
       if (document.activeElement !== $('#lv-note', el)) $('#lv-note', el).value = cfg.note;
-      $('#lv-repeat', el).checked = host.label() ? cfg.browse : cfg.repeat; $('.lv-repeat span', el).textContent = host.label() ? 'Play as you select' : 'Play after each change';
+      $('#lv-repeat', el).checked = host.label() ? cfg.selectNote : cfg.repeat; $('.lv-repeat span', el).textContent = host.label() ? 'Play a note when you select' : 'Play after each change';
     }
     async function explain() {
+      if (here) { await host.dialog('Missing Objects', `<p>The ${current() instanceof K.KSetup ? 'setup' : 'program'} uses these objects, but the sound engine does not have them. Some parts can be silent:</p>${list(missing)}`, [{ label: 'OK', cancel: true, primary: true }]); return; }
       const r = await host.dialog('Objects That Do Not Match', `<p>The program plays objects that are different or missing in the K2000, so it can sound wrong or be silent there:</p><ul>${missing.map(x => '<li>' + esc(x) + '</li>').join('')}</ul>
         <p class="hint">${lacks.length ? 'KurzFiler can send the objects of this file to the K2000. You can also load this file from the disk of the K2000, into any bank, and then check again.' : 'Load the file that has these objects into the K2000 one time, into any bank. Then check again.'}</p>`,
         [{ label: 'Close', cancel: true }, { label: 'Check Again', value: 'check', primary: !lacks.length }, ...(lacks.length ? [{ label: 'Send to K2000…', value: 'send', primary: true }] : [])]);
@@ -851,7 +926,7 @@
     }
     el.addEventListener('click', e => { if (e.target.id === 'lv-hold') hold(); else if (e.target.id === 'lv-why') explain(); });
     el.addEventListener('change', e => {
-      if (e.target.id === 'lv-repeat') { cfg[host.label() ? 'browse' : 'repeat'] = e.target.checked; store(); }
+      if (e.target.id === 'lv-repeat') { cfg[host.label() ? 'selectNote' : 'repeat'] = e.target.checked; store(); }
       if (e.target.id === 'lv-note') {
         try { const n = K.parseNote(e.target.value); if (!(n >= 0 && n <= 127)) throw 0; cfg.note = K.noteName(n); store(); if (held) noteOn(); }
         catch (x) { host.toast('"' + e.target.value + '" is not a note.', true); }
@@ -865,8 +940,8 @@
     });
     /** looks again for the objects of the program, and asks again to send the ones that are not there */
     function again() { if (!session) return; declined.clear(); checked = null; last = null; follow(); }
-    window.addEventListener('pagehide', () => { if (session) stop(); });
+    window.addEventListener('pagehide', () => stop());
 
-    return { follow, again, browses: () => !!session && cfg.browse, toggle, settings, isOn, render, openFromSynth, saveToSynth, saveSetup, readKeymap, play, gather, isInSynth, fromSynth: () => origins.size > 0, forget, keep, use, busy: () => !!busy, nameOf: (type, id) => names.get(type + '.' + id), log: () => log.slice() };
+    return { follow, again, toggle, settings, engineSettings, isOn, where, render, openFromSynth, saveToSynth, saveSetup, readKeymap, play, gather, isInSynth, fromSynth: () => origins.size > 0, forget, keep, use, busy: () => !!busy, nameOf: (type, id) => names.get(type + '.' + id), log: () => log.slice() };
   };
 })();

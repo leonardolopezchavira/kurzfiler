@@ -25,6 +25,7 @@
     title: (t) => native.setTitle(t),
     menu: (states) => native.updateMenu(states),
     recent: (p) => native.addRecent(p),
+    engine: native.engineLoad ? window.K2E.create({ load: ask => native.engineLoad(ask), keep: (set, data) => native.engineKeep(set, data) }) : null,
     library: native.libraryScan ? { load: () => native.libraryLoad(), choose: () => native.libraryChoose(), scan: f => native.libraryScan(f), onProgress: cb => native.onLibraryProgress(cb), show: p => native.showInFinder(p), loadMarks: () => native.libraryLoadMarks(), saveMarks: m => native.librarySaveMarks(m) } : null
   } : {
     native: false,
@@ -49,6 +50,7 @@
     title(t) { document.title = (t.dirty ? '• ' : '') + t.title + ' — KurzFiler'; },
     menu() { },
     recent() { },
+    engine: null,
     library: null
   };
   function download(name, data) {
@@ -579,7 +581,7 @@
   function endHearing() { clearTimeout(nextHeard); if (!heard) return; const { kept } = heard; heard = null; live.use(kept); live.follow(); }
   /** It takes the place of the list of objects, and only when no editor is open. */
   const library = window.createLibrary($('#library'), {
-    toolbar: $('#toolbar'), host: host.library, toast: (...a) => toast(...a), dialog: (...a) => dialog(...a), fmtBytes,
+    toolbar: $('#toolbar'), host: host.library, hereText: host.engine ? F.hear : '', toast: (...a) => toast(...a), dialog: (...a) => dialog(...a), fmtBytes,
     /** opens a file and selects one of its programs */
     async open(path, id) {
       if (!await askSaveChanges('opening another file')) return;
@@ -588,8 +590,8 @@
       const h = K.makeHash(id, K.T_PROGRAM); if (!state.objects.has(h)) return;
       state.filter = 'all'; state.search = ''; at('search').value = ''; select([h]); at('tablewrap').focus();
     },
-    /** plays a program with the K2000, and does not open its file */
-    async hear(path, id) {
+    /** plays a program with the sound engine ('here') or the K2000 ('synth'), and does not open its file */
+    async hear(path, id, where) {
       clearTimeout(nextHeard);
       const wait = () => live.busy() && (toast('KurzFiler still uses the K2000.', true), true); if (wait()) return;
       const objects = await readFromLibrary(path); if (!objects || !library.isOpen() || wait()) return;
@@ -597,15 +599,15 @@
       const why = P.whyNotEditable(p); if (why) return alertBox('KurzFiler cannot send this program', `<p>${esc(why)}</p>`);
       const kept = heard ? heard.kept : live.keep();
       if (!heard || heard.objects !== objects) live.use(null); // the numbers of the objects are those of a different file
-      if (live.isOn() && heard && heard.program === p) { heard.quiet = false; live.again(); live.play(); return; }
+      if (live.where() === where && heard && heard.program === p) { heard.quiet = false; live.again(); live.play(); return; }
       heard = { path, objects, program: p, kept, quiet: false }; syncCommands(); live.follow();
-      if (!live.isOn()) await live.toggle();
+      if (live.where() !== where) await live.toggle(where);
     },
-    /** While the K2000 plays programs of the library, it also plays the program that the user selects. No window opens for this. */
-    selected(path, id) {
-      clearTimeout(nextHeard); if (!path || !heard || !live.browses()) return;
+    /** While the K2000 plays programs of the library, it also plays the program that the user selects. No window opens for this. The sound engine also does this for programs with samples, because it loads them quickly. */
+    selected(path, id, builtIn) {
+      clearTimeout(nextHeard); if (!path || !(builtIn || live.where() === 'here') || !heard || !live.isOn()) return;
       const timer = nextHeard = setTimeout(async () => {
-        const ready = () => timer === nextHeard && heard && live.browses() && !live.busy() && !$('#dlg').open;
+        const ready = () => timer === nextHeard && heard && live.isOn() && !live.busy() && !$('#dlg').open;
         if (!ready()) return;
         let objects = heard.path === path ? heard.objects : null;
         if (!objects) { try { objects = K.parseKRZ((await host.read(path)).data).objects; } catch (e) { return; } if (!ready()) return; }
@@ -634,8 +636,9 @@
 
   // the connection to a K2000: update() tells it about every change, also about undo and redo
   const live = window.createLivePanel($('#livebar'), {
+    engine: host.engine,
     program: () => heard ? heard.program : keymapEditor.program() || (editor.isOpen() ? state.objects.get(editor.hash()) || null : null),
-    keymap: () => keymapEditor.isOpen() ? state.objects.get(keymapEditor.hash()) || null : null, note: () => keymapEditor.note(),
+    keymap: () => keymapEditor.isOpen() ? state.objects.get(keymapEditor.hash()) || null : null, setup: () => setupEditor.isOpen() ? state.objects.get(setupEditor.hash()) || null : null, note: () => keymapEditor.note(),
     // for a program of the library, the name of an object is not sufficient: many files have different objects with the same name
     changed: h => !!heard || state.first.get(h) !== state.objects.get(h), original: h => heard ? heard.objects.get(h) : state.first.get(h), waits: () => sampleEditor.isOpen(),
     objects: () => heard ? heard.objects : state.objects, label: () => heard ? heard.program.name.trim() || 'Program' : '', quiet: () => !!heard && heard.quiet, toast: (...a) => toast(...a), dialog: (...a) => dialog(...a),
@@ -1127,7 +1130,9 @@
         change('Duplicate Setup', m => { m.set(c.hash, c); }); select([c.hash]); toast('Setup ' + s.id + ' was copied to ' + c.id);
       }
     },
-    live: { enabled: () => (editor.isOpen() || keymapEditor.isOpen() || !!heard) && !sampleEditor.isOpen() && !live.busy(), run: () => live.toggle() },
+    live: { enabled: () => (editor.isOpen() || keymapEditor.isOpen() || !!heard) && !sampleEditor.isOpen() && !live.busy(), run: () => live.toggle('synth') },
+    hearHere: { enabled: () => !!host.engine && (commands.live.enabled() || (setupEditor.isOpen() && !sampleEditor.isOpen() && !live.busy())), run: () => live.toggle('here') },
+    engineFiles: { enabled: () => !!host.engine && !live.busy(), run: () => live.engineSettings() },
     midiSettings: { enabled: () => !live.busy(), run: () => live.settings() },
     openFromSynth: { enabled: () => !live.busy(), run: () => live.openFromSynth() },
     saveToSynth: { enabled: () => (editor.isOpen() || setupEditor.isOpen()) && !sampleEditor.isOpen() && !live.busy(), run: () => editor.isOpen() ? live.saveToSynth() : live.saveSetup(state.objects.get(setupEditor.hash())) },
@@ -1172,9 +1177,9 @@
       }
     },
     about: {
-      enabled: () => true, run: () => alertBox('About KurzFiler', `<div class="about"><div class="empty-mark">K</div><b style="font-size:16px">${F.app}</b><br><small>Version 2.9.0${F.chip && ' · ' + F.chip}</small>
+      enabled: () => true, run: () => alertBox('About KurzFiler', `<div class="about"><div class="empty-mark">K</div><b style="font-size:16px">${F.app}</b><br><small>Version 2.10.0${F.chip && ' · ' + F.chip}</small>
         <p>KurzFiler is a file manager for the Kurzweil K2000, K2500 and K2600 instruments. It also edits K2000 programs and setups.</p>
-        <p><small>It is a new version of KurzFiler by Marc Halbrügge and Sven Thoennissen (2001–2008).<br>Free software under the GNU General Public License, version 3 or later.</small></p></div>`)
+        <p><small>It is a new version of KurzFiler by Marc Halbrügge and Sven Thoennissen (2001–2008).<br>Free software under the GNU General Public License, version 3 or later.<br>The sound engine comes from K2000 Reborn (GNU Affero General Public License, version 3). Its source code is in the KurzFiler project on GitHub.</small></p></div>`)
     },
     help: {
       enabled: () => true, run: () => alertBox('KurzFiler Help', `<dl class="stat" style="grid-template-columns:auto 1fr">
@@ -1186,6 +1191,7 @@
         <dt>Add Second File</dt><dd style="text-align:left">Shows two files side by side. Drag programs, keymaps or samples from one file to the other. KurzFiler also copies the objects that they use. Click the arrow adjacent to a program to see its layers. Drag a layer to a program to add it there. The commands are for the file that you clicked last.</dd>
         <dt>Edit Program</dt><dd style="text-align:left">Double-click a K2000 program. Drag a slider, or type a value and push ${F.enter}. Push an arrow key to change a value by one step. Hold Shift to change it by 10 steps. Push Esc to close the editor.</dd>
         <dt>New Program</dt><dd style="text-align:left">Makes a program with one layer that plays keymap 1, and opens it.</dd>
+        ${host.engine ? `<dt>${F.hear}</dt><dd style="text-align:left">Plays the program, keymap or setup on this ${F.computer}, without a K2000. Play it with a MIDI keyboard, or click Hold Note. This function operates only with the ROM files of a K2000: the operating system 3.87 (2 files), the setup ROM 6.0 (2 files), the sound ROM (8 files), the effects processor (1 file) and the character set of the display (1 file). KurzFiler does not contain them. The first time, select the folder that contains these files. In the library, KurzFiler loads each program that you select, so that you can play it. To select a different folder, click Object, then Sound Engine.</dd>` : ''}
         <dt>Hear on K2000</dt><dd style="text-align:left">While you edit a program, KurzFiler sends each change through MIDI to a copy in your K2000. The copy gets a free number, the highest one from 900 thru 999 if possible. It never replaces another program. If your K2000 does not have the keymaps, samples and effect of the program, click Send to send them.</dd>
         <dt>Edit Keymap</dt><dd style="text-align:left">Double-click a keymap. Click a key range to select it. Drag its edge to move it. To make a new range, drag across the keys. Then select a sample, or change the tuning and the volume.</dd>
         <dt>Edit Sample</dt><dd style="text-align:left">Double-click a sample. Drag the lines S (start), A (alt start), L (loop start) and E (end), or type a value. Push the Space bar to hear the sample. The loop changes while it plays.</dd>
@@ -1279,8 +1285,8 @@
     try { await c.run(); } catch (e) { console.error(e); alertBox('Something went wrong', `<p>${esc(e.message || e)}</p>`); }
   }
   // while a program is edited, the list is hidden, so commands for the selected objects are off
-  const EDITOR_COMMANDS = new Set(['new', 'open', 'revert', 'import', 'save', 'saveAs', 'undo', 'redo', 'fileInfo', 'fillMode', 'about', 'help', 'closeEditor', 'newProgram', 'duplicateProgram', 'live', 'midiSettings', 'openFromSynth', 'saveToSynth']);
-  const LIBRARY_COMMANDS = new Set(['new', 'open', 'about', 'help', 'closeEditor', 'openFromSynth', 'live', 'midiSettings']);
+  const EDITOR_COMMANDS = new Set(['new', 'open', 'revert', 'import', 'save', 'saveAs', 'undo', 'redo', 'fileInfo', 'fillMode', 'about', 'help', 'closeEditor', 'newProgram', 'duplicateProgram', 'live', 'hearHere', 'engineFiles', 'midiSettings', 'openFromSynth', 'saveToSynth']);
+  const LIBRARY_COMMANDS = new Set(['new', 'open', 'about', 'help', 'closeEditor', 'openFromSynth', 'live', 'hearHere', 'engineFiles', 'midiSettings']);
   const isEnabled = cmd => (!library.isOpen() || LIBRARY_COMMANDS.has(cmd)) && (!editing() || EDITOR_COMMANDS.has(cmd)) && !!commands[cmd].enabled();
   function syncCommands() {
     const states = {};
@@ -1423,7 +1429,7 @@
     // shortcuts handled by the native menu in the app; here for the browser version
     if (!host.native && mod && !e.altKey) {
       const k = e.key.toLowerCase();
-      const map = { n: e.shiftKey ? 'newProgram' : 'new', p: 'editProgram', k: 'editKeymap', t: 'editSample', u: 'editSetup', o: e.shiftKey ? 'openFromSynth' : 'open', s: e.shiftKey ? 'saveAs' : 'save', i: 'import', e: 'exportWav', z: e.shiftKey ? 'redo' : 'undo', y: 'redo', d: 'deselect', r: 'setRoot', j: 'fileInfo', l: 'live' };
+      const map = { n: e.shiftKey ? 'newProgram' : 'new', p: 'editProgram', k: 'editKeymap', t: 'editSample', u: 'editSetup', o: e.shiftKey ? 'openFromSynth' : 'open', s: e.shiftKey ? 'saveAs' : 'save', i: 'import', e: 'exportWav', z: e.shiftKey ? 'redo' : 'undo', y: 'redo', d: 'deselect', r: 'setRoot', j: 'fileInfo', l: e.shiftKey ? 'hearHere' : 'live' };
       if (k === 'a' && !inField) { e.preventDefault(); run('selectAll'); return; }
       if (map[k]) { e.preventDefault(); run(map[k]); return; }
     }
@@ -1481,6 +1487,6 @@
   }
 
   // expose for automated tests
-  window.kf = { get state() { return state; }, docs, activate, run, commands, openFiles, importFiles, K, editor, keymapEditor, sampleEditor, setupEditor, live, library };
+  window.kf = { get state() { return state; }, engine: host.engine, docs, activate, run, commands, openFiles, importFiles, K, editor, keymapEditor, sampleEditor, setupEditor, live, library };
   update();
 })();

@@ -7,6 +7,7 @@ const library = require('./library-scan.js'), platform = require('./platform.js'
 const mac = platform.mac;
 
 app.setName('KurzFiler');
+app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer'); // the sound engine gives its sound to the audio thread through shared memory
 if (platform.windows) app.setAppUserModelId('io.github.kurzfiler.windows'); // the same as in build/installer.iss
 let win = null;
 let rendererReady = false;
@@ -94,7 +95,7 @@ function buildMenu() {
         cmd('Edit Keymap', 'editKeymap', 'CmdOrCtrl+K'), cmd('New Keymap', 'newKeymap'), cmd('Duplicate Keymap', 'duplicateKeymap'), cmd('Compact Keymap', 'compact'), cmd('New Velocity Split Keymap…', 'velosplit'),
         { type: 'separator' }, { label: 'Program', enabled: false },
         cmd('Edit Program', 'editProgram', 'CmdOrCtrl+P'), cmd('New Program', 'newProgram', 'Shift+CmdOrCtrl+N'), cmd('Duplicate Program', 'duplicateProgram'),
-        cmd('Hear on K2000', 'live', 'CmdOrCtrl+L'), cmd('MIDI Settings…', 'midiSettings'),
+        cmd(mac ? 'Hear on Mac' : 'Hear on Computer', 'hearHere', 'Shift+CmdOrCtrl+L'), cmd('Hear on K2000', 'live', 'CmdOrCtrl+L'), cmd('Sound Engine…', 'engineFiles'), cmd('MIDI Settings…', 'midiSettings'),
         cmd('New Drumset…', 'newDrumset'), cmd('New Instrument…', 'newInstrument'),
         { type: 'separator' }, { label: 'Setup', enabled: false },
         cmd('Edit Setup', 'editSetup', 'CmdOrCtrl+U'), cmd('New Setup', 'newSetup'), cmd('Duplicate Setup', 'duplicateSetup')
@@ -187,6 +188,32 @@ ipcMain.handle('library-scan', (e, folder) => {
 const marksFile = () => path.join(app.getPath('userData'), 'library-marks.json');
 ipcMain.handle('library-load-marks', () => library.loadMarks(marksFile()));
 ipcMain.handle('library-save-marks', (e, marks) => { library.saveMarks(marksFile(), marks); return true; });
+// the sound engine: k2.wasm, the ROM files of the user, and the memory that the engine made at its first start
+const engineFile = n => path.join(app.getPath('userData'), 'engine-' + n), memoryFile = set => engineFile('memory-' + (+set) + '.nv');
+const bytesOf = p => new Uint8Array(fs.readFileSync(p)), bytesIf = p => fs.existsSync(p) ? bytesOf(p) : null;
+/** the files in a folder and its subfolders that have the size of a ROM */
+function romsIn(folder, deep = 2) {
+  const out = [];
+  for (const n of fs.readdirSync(folder, { withFileTypes: true })) {
+    const p = path.join(folder, n.name); if (n.name.startsWith('.')) continue;
+    if (n.isDirectory()) { if (deep) try { out.push(...romsIn(p, deep - 1)); } catch (err) { } continue; }
+    try { const z = fs.statSync(p).size; if (z >= 1024 && z <= 0x200000 && (z & (z - 1)) === 0) out.push(p); } catch (err) { }
+    if (out.length > 200) break;
+  }
+  return out;
+}
+ipcMain.handle('engine-load', async (e, ask) => {
+  let folder = null; try { folder = JSON.parse(fs.readFileSync(engineFile('settings.json'), 'utf8')).folder; } catch (err) { }
+  if (ask) {
+    const r = await dialog.showOpenDialog(win, { title: 'Select the folder with your K2000 ROM files', buttonLabel: 'Use This Folder', defaultPath: folder && fs.existsSync(folder) ? folder : app.getPath('documents'), properties: ['openDirectory'] });
+    if (r.canceled || !r.filePaths.length) return null;
+    folder = r.filePaths[0];
+    fs.mkdirSync(app.getPath('userData'), { recursive: true }); fs.writeFileSync(engineFile('settings.json'), JSON.stringify({ folder }));
+  }
+  if (!folder || !fs.existsSync(folder)) return null;
+  return { wasm: bytesOf(path.join(__dirname, 'k2.wasm')), files: romsIn(folder).slice(0, 200).map(bytesOf), memory: Object.fromEntries([5, 6, 10, 1].map(set => [set, bytesIf(memoryFile(set))]))  };
+});
+ipcMain.handle('engine-keep', (e, set, data) => { writeAtomic(memoryFile(set), data); return true; });
 ipcMain.handle('show-in-finder', (e, p) => { shell.showItemInFolder(p); });
 ipcMain.handle('write-file', (e, p, data) => { writeAtomic(p, data); return true; });
 ipcMain.handle('write-files', (e, dir, files) => {
