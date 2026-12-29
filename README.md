@@ -297,12 +297,13 @@ Do these steps:
 1. Open a program, a keymap or a setup, or select a program in the library.
 2. Click **Hear on Mac**. On Windows, click **Hear on Computer**.
 3. The first time, click **Select Folder** and select the folder with the ROM files. The engine then prepares its memory. This takes less than a minute, and only one time.
-4. Click **Hold Note**, or select **Play after each change** and change the program.
+4. Play your MIDI keyboard. As an alternative, click **Hold Note**, or select **Play after each change** and change the program.
 
 In the library, use the arrow keys or click other programs. KurzFiler plays each program that you select, also a program with samples. To stop this function, clear **Play as you select**.
 
 - KurzFiler loads the keymaps, the samples and the effect of the program from its file. A program with small samples starts in less than a second. A program with 64 MB of samples can take one or two seconds.
 - If the program uses an object that the file and the engine do not have, KurzFiler shows a message.
+- KurzFiler uses all the MIDI inputs of the computer and all MIDI channels. It uses the notes, the wheels, the pressure and the pedals, but not the program changes. You can also play the keyboard of a K2000. Then the K2000 also plays its own sound.
 - To select a different folder with ROM files, click **Object > Sound Engine**.
 - If you have the files of the Orchestral or Contemporary ROM, put them in the same folder. Each of these ROMs has four files. The setup ROM K2VX 5.00 is also necessary for them. Then the engine plays programs that your K2000 cannot play without these ROMs.
 - KurzFiler keeps the location of the folder and the memory of the engine in its settings folder. It does not change your ROM files.

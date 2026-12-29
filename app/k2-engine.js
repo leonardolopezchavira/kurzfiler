@@ -9,6 +9,7 @@
   'use strict';
   const SAMPLE_RAM = 0x2000000;     // address of the first word of the sample memory
   const SLOT = 599;                 // the program or setup that plays. No setup ROM has this number.
+  const CONTROL = { 1: 1, 6: 2, 4: 4, 11: 4, 64: 5, 66: 6 };   // MIDI controller -> mod wheel, data slider, control pedal, foot switches 1 and 2 of the K2000
   const BUTTON = { ENTER: 0x0d, PROGRAM: 0x40, SETUP: 0x41 };
   const PARTS = ['eng387_hi', 'eng387_lo', 'lcd_font', 'fx', 'pcm1h', 'pcm1l', 'pcm2h', 'pcm2l', 'pcm3h', 'pcm3l', 'pcm4h', 'pcm4l'];
 /** the setup ROMs that the engine knows: number: [its number in api.cpp, files]. 5: K2VX v5.00 (as 6, with the objects of the optional sound ROMs), 6: v6.0, 10: v1.0 (with the Orchestral objects), 1: v1.2TS */
@@ -58,9 +59,18 @@
       const on = (b[0] & 0xf0) === 0x90 && b[2] > 0; if (on) this.held.add(b[1]); else if ((b[0] & 0xe0) === 0x80) this.held.delete(b[1]);
       this.quietFor = 0;
       // a setup plays only from the keyboard of the K2000
-      if (this.inSetup && b[0] < 0xa0) return this.x.k2_key(b[1], on ? b[2] : 0);
+      if (this.inSetup && b[0] < 0xf0) {
+        const type = b[0] & 0xf0;
+        if (type < 0xa0) this.x.k2_key(b[1], on ? b[2] : 0);
+        else if (type === 0xe0) this.x.k2_control(0, b[2] << 7 | b[1]);
+        else if (type === 0xd0) this.x.k2_control(3, b[1]);
+        else if (type === 0xb0 && CONTROL[b[1]] !== undefined) this.x.k2_control(CONTROL[b[1]], b[2]);
+        return;
+      }
       if (!this._give(Uint8Array.from(b), (p, n) => this.x.k2_midi(p, n))) throw new Error('The sound engine has too many MIDI messages.');
     }
+    /** all keys and the pedal go up */
+    up() { for (const n of [...this.held]) this.midi([0x80, n, 64]); this.midi([0xb0, 64, 0]); this.midi([0xb0, 66, 0]); this.midi([0xe0, 0, 64]); this.midi([0xb0, 1, 0]); }
     _sent() { const p = this.x.k2_alloc(4096), n = this.x.k2_sent(p, 4096), b = this._bytes(p, n).slice(); this.x.k2_free(p); return b; }
     /** sends a message, and lets the K2000 run until it answers with one of these messages */
     _ask(msg, answers, most = 20000) {
@@ -120,23 +130,24 @@
   }
 
   // ---------------------------------------------------------------- the thread
-  const AHEAD = 1024, BLOCK = 128;
+  const AHEAD = 512, MOST_AHEAD = 2048, BLOCK = 128;   // the sound is made 11 ms before it is heard, or more on a slow computer
   /** The sound goes to k2-engine-out.js through shared memory. ctl: frames written, frames read, gaps, state (0: off or busy, 1: on, 2: silent, so nothing is made) */
   function thread(root) {
-    let e = null, rate = 48000, ctl = null, sound = null, size = 0, running = false, turns = 0;
+    let e = null, rate = 48000, ctl = null, sound = null, size = 0, running = false, ahead = AHEAD, gaps = 0;
     const ch = new MessageChannel(), others = () => new Promise(r => { ch.port1.onmessage = r; ch.port2.postMessage(0); });   // lets the messages in
     async function run() {
       if (running) return; running = true;
       try {
         while (e.quietFor < rate * 3) {
           let read = Atomics.load(ctl, 1);
-          while ((Atomics.load(ctl, 0) - read | 0) < AHEAD) {
+          while ((Atomics.load(ctl, 0) - read | 0) < ahead) {
             const at = Atomics.load(ctl, 0), [l, r] = e.render(BLOCK), i = (at >>> 0) % size;
             sound.set(l, i); sound.set(r, size + i); Atomics.store(ctl, 0, at + BLOCK | 0); read = Atomics.load(ctl, 1);
           }
           Atomics.store(ctl, 3, 1);
           const w = Atomics.waitAsync(ctl, 1, read, 5); if (w.async) await w.value;
-          if (++turns % 4 === 0) await others();
+          await others();
+          const g = Atomics.load(ctl, 2); if (g > gaps) { gaps = g; ahead = Math.min(MOST_AHEAD, ahead + 2 * BLOCK); }
         }
       } finally { running = false; Atomics.store(ctl, 3, 2); }
     }
@@ -146,6 +157,7 @@
       start(m) { e.start(m.ram, rate); },
       load(m) { if (running) Atomics.store(ctl, 3, 0); return e.load(m); },   // the short pause of the sound is no fault
       reset() { e.reset(); },
+      up() { e.up(); },
       midi(m) { e.midi(m.data); run().catch(x => root.postMessage({ failed: String(x.message || x) })); }
     };
     root.onmessage = ({ data: m }) => {

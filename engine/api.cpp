@@ -42,6 +42,8 @@ API const char* k2_screen() { text = engine->machine().screen(); return text.c_s
 // the panel and the keyboard of the K2000. code: engine/src/k2/buttons.h; velocity 0: the key goes up
 API void k2_button(int code, int down) { engine->machine().scanner.button(uint8_t(code), down != 0); }
 API void k2_key(int note, int velocity) { engine->machine().scanner.key(uint8_t(note), uint8_t(velocity)); }
+// a wheel or pedal of the K2000: number in Control of engine/src/k2/scanner.h
+API void k2_control(int which, int value) { if (which >= 0 && which < kControls) engine->machine().scanner.control(Control(which), value); }
 API void k2_quiet(int on) { engine->machine().quiet = on != 0; }
 // the K2000 as it was at start, without what was loaded. The machine starts again; this takes 2 s of its time.
 API int k2_reset(const uint8_t* ram, size_t n) {

@@ -43,6 +43,7 @@
       try { midi = await navigator.requestMIDIAccess({ sysex: true }); }
       catch (e) { throw new Error('KurzFiler cannot use MIDI: ' + e.message); }
       midi.addEventListener('statechange', e => {
+        if (here) listen();
         if (session && e.port.state === 'disconnected' && (e.port.id === out.id || e.port.id === input.id)) { stop(); state = 'stopped'; detail = 'The MIDI interface was disconnected.'; render(); }
       });
       return midi;
@@ -82,6 +83,24 @@
       follow();
     }
     // ---------------------------------------------------------------- the sound engine
+    const keyboards = new Map();    // the MIDI inputs that play the sound engine: id -> port
+    /** The notes, wheels and pedals of all MIDI inputs go to the sound engine, from each channel. A program change does not, because the bar selects the program. */
+    const fromKeyboard = e => {
+      const [status, a, b = 0] = e.data, type = status & 0xf0; if (!here || status < 0x80 || type === 0xc0 || type === 0xf0 || (type === 0xb0 && (a === 0 || a === 32))) return;
+      E.send(type === 0xd0 ? [type, a] : [type, a, b]);
+    };
+    async function listen() {
+      try { await access(); } catch (e) { addLog(e.message); return; }
+      if (!here) return;
+      const now = ports(midi.inputs); for (const [id, p] of keyboards) if (!now.includes(p)) { p.removeEventListener('midimessage', fromKeyboard); keyboards.delete(id); }
+      await Promise.all(now.filter(p => !keyboards.has(p.id)).map(async p => {
+        keyboards.set(p.id, p); p.addEventListener('midimessage', fromKeyboard);
+        try { await p.open(); } catch (e) { p.removeEventListener('midimessage', fromKeyboard); keyboards.delete(p.id); addLog(`"${p.name}" is not available: ${e.message}`); }
+      }));
+      if (here) render(); else deaf();
+    }
+    function deaf() { for (const p of keyboards.values()) p.removeEventListener('midimessage', fromKeyboard); keyboards.clear(); }
+    const listening = () => { const l = [...keyboards.values()]; return !l.length ? '' : ' · MIDI from ' + (l.length < 3 ? l.map(p => p.name).join(' and ') : l.length + ' inputs'); };
     /** the object that the bar plays: a program, or for the sound engine also a setup */
     const current = () => host.program() || (E && !session && host.setup ? host.setup() : null);
     const usesOf = o => o instanceof K.KSetup ? [...U.programs(o).map(id => K.makeHash(id, K.T_PROGRAM)), ...(U.get(o, U.ALL, 'effect') ? [P.effectHash(U.get(o, U.ALL, 'effect'))] : [])] : P.whyNotEditable(o) ? o.dependants() : needs(o).map(n => hashOf(n[0], n[1]));
@@ -90,7 +109,7 @@
       state = 'searching'; if (!await startEngine(false)) { state = 'off'; detail = ''; return; }
       if (!current()) { state = 'off'; detail = ''; return; }
       here = true; last = null; lastKeymap = null; edited = null; missing = []; lacks = []; wanted = null; state = 'sending'; detail = '';
-      follow();
+      follow(); listen();
     }
     /** starts the engine, and asks for the folder with the ROM files if that is necessary; false after Cancel */
     async function startEngine(select) {
@@ -558,7 +577,7 @@
     function use(kept) { forget(); if (kept) { origins = kept.origins; setups = kept.setups; names = kept.names; for (const [k, v] of kept.sentTo) sentTo.set(k, v); for (const [k, v] of kept.sentSounds) sentSounds.set(k, v); } }
 
     function stop() {
-      if (here) { noteOff(); held = false; here = false; wanted = null; state = 'off'; detail = ''; missing = []; edited = null; render(); return; }
+      if (here) { noteOff(); E.up(); deaf(); held = false; here = false; wanted = null; state = 'off'; detail = ''; missing = []; edited = null; render(); return; }
       if (!session) return;
       const slot = session.slot, kept = session.have;
       session.stop(); session = null; release();
@@ -870,7 +889,7 @@
       if (busy) return busy;
       const n = session && session.slot;
       const what = host.label() || (host.keymap() ? 'the keymap' : current() instanceof K.KSetup ? 'the setup' : 'the program');
-      if (here || (starting && detail)) return detail || (state === 'sending' ? 'Loading' : 'Playing') + ' ' + what + ` on this ${F.computer}` + (state === 'sending' ? '…' : '');
+      if (here || (starting && detail)) return detail || (state === 'sending' ? 'Loading' : 'Playing') + ' ' + what + ` on this ${F.computer}` + (state === 'sending' ? '…' : listening());
       switch (state) {
         case 'searching': return 'Looking for a free program number and the keymaps in the K2000…';
         case 'sending': case 'ready': return n ? (host.label() ? host.label() + ': program' : 'Program') + ` ${n} in the K2000, channel ${cfg.channel}` + otherBank() : 'Connecting…';

@@ -73,6 +73,7 @@ const third = mapOf(sine(200, 880), k1, p1); a.load(p1, third); x = a.note(60); 
 a.load(p2, file); x = a.note(60); ok('and the other sample still sounds the same', near(hz(x), 660), hz(x));
 ok('a missing keymap is told', a.load(p1, mapOf(p1)).join() === `${T.KEYMAP}.200` && a.reset, a.reset); x = a.note(60); ok('and nothing of the last file sounds', peak(x) < 1e-3, peak(x)); console.log(`       with a new start: ${Math.round(a.ms)} ms`);
 ok('a built-in keymap needs nothing', !a.load(program(300, 1), new Map()).length); x = a.note(60); ok('and it sounds', peak(x) > .01, peak(x)); console.log(`       built-in program in ${Math.round(a.ms)} ms`);
+const long = mapOf(sine(200, 440, 4), sine(201, 660, 4), k1, k2, p1, p2); a.load(p1, long); a.e.midi([0xb0, 64, 127]); a.note(60, .2); ok('the pedal holds a note', peak(a.render(.2)) > .01); a.e.up(); a.render(1.5); ok('up() ends it too', peak(a.render(.2)) < 1e-3); a.load(program(300, 1), new Map());
 a.e.quietFor = 0; a.render(4); ok('silence is noticed, so that the engine can rest', a.e.quietFor > 3 * RATE, a.e.quietFor / RATE);
 a.e.midi([0x90, 60, 100]); a.render(8); ok('but not while a key is down', a.e.quietFor === 0); a.e.midi([0x80, 60, 64]);
 // setups
@@ -81,6 +82,8 @@ ok('a setup loads', !a.load(split, file).length && a.e.inSetup); console.log(`  
 x = a.note(48); ok('the left zone plays program 200: 220 Hz', near(hz(x), 220), hz(x)); x = a.note(60); ok('the right zone plays program 201: 660 Hz', near(hz(x), 660), hz(x));
 a.load(U.set(U.set(split, 0, 'high', 71), 1, 'low', 72), file); x = a.note(60); ok('a change of the split is heard', near(hz(x), 440), hz(x)); console.log(`       in ${Math.round(a.ms)} ms`);
 a.e.midi([0x90, 60, 100]); a.render(.2); a.load(split, file); x = a.render(.4); ok('a key that is down plays the changed setup', near(hz(x), 660) && peak(x) > .01, hz(x)); a.e.midi([0x80, 60, 64]); ok('and it can go up', (a.render(1.5), peak(a.render(.2)) < 1e-3));
+{ a.load(split, long); a.e.midi([0x90, 60, 100]); a.render(.3); a.e.midi([0xe0, 0, 0x7f]); a.render(.2); x = a.render(.3); ok('the pitch wheel bends a setup', hz(x) > 690, hz(x)); a.e.midi([0xe0, 0, 0x40]); a.e.midi([0x80, 60, 64]); a.render(1);
+  a.e.midi([0xb0, 64, 127]); a.note(60, .2); ok('the pedal holds a note of a setup', peak(a.render(.2)) > .01); a.e.up(); a.render(1.5); ok('up() ends it', peak(a.render(.2)) < 1e-3); }
 a.load(p2, file); x = a.note(60); ok('a program plays after a setup', near(hz(x), 660) && !a.e.inSetup, hz(x));
 { let bad = 0; for (let i = 0; i < 12; i++) { a.load(split, file); a.render(i / 50); if (!near(hz(a.note(60, .2)), 660)) bad++; a.load(p1, file); a.render(i / 90); if (!near(hz(a.note(60, .2)), 440)) bad++; } ok('and so on, 12 times', !bad, bad); }
 for (const f of files) {

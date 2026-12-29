@@ -21,6 +21,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await page.waitForFunction(() => window.kf && kf.state.objects.size);
     // listens to what goes to the loudspeakers
     await page.evaluate(() => { const c = AudioNode.prototype.connect; AudioNode.prototype.connect = function (to, ...x) { if (to === this.context.destination && this instanceof AudioWorkletNode) { const a = window.ear = new AnalyserNode(this.context, { fftSize: 8192, smoothingTimeConstant: 0 }); c.call(this, a); } return c.call(this, to, ...x); }; });
+    await page.evaluate(() => { const port = (id, name) => Object.assign(new EventTarget(), { id, name, state: 'connected', open: async () => { } }), i = window.keys = port('k', 'Test Keys'), a = new EventTarget(); a.inputs = new Map([['k', i]]); a.outputs = new Map(); navigator.requestMIDIAccess = async () => a; });
+    const key = (...data) => page.evaluate(d => { keys.dispatchEvent(Object.assign(new Event('midimessage'), { data: Uint8Array.from(d) })); }, data);
     const hear = () => page.evaluate(() => { const d = new Float32Array(8192), t = new Float32Array(4096); ear.getFloatTimeDomainData(d); ear.getFloatFrequencyData(t); let m = 0, at = 0; for (const x of d) m = Math.max(m, Math.abs(x)); t.forEach((x, i) => { if (x > t[at]) at = i; }); return { peak: m, hz: at * ear.context.sampleRate / 8192 }; });
     const near = (h, hz) => h.peak > .005 && Math.abs(h.hz - hz) < 12, shot = async n => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, n + '.png') }); } };
     const text = () => page.textContent('#lv-text'), ready = most => page.waitForSelector('#livebar[data-state=ready]', { timeout: most || 8000 });
@@ -34,6 +36,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await choose(roms); let t = Date.now(); await page.click('#lv-here'); if (!arg('memory')) { await wait(1500); await shot('engine-3-first'); } await ready(60000); console.log('       ready after ' + (Date.now() - t) + ' ms');
     ok('the memory of the engine is kept', fs.existsSync(path.join(data, `engine-memory-${arg('set') || 6}.nv`))); await shot('engine-4-on');
     ok('the bar says where the program plays', /^Playing the program on this/.test(await text()), await text());
+    ok('the bar shows the MIDI input', (await text()).includes('MIDI from Test Keys'), await text());
+    await key(0x93, 72, 100); await wait(400); let g = await hear(); ok('a key of the MIDI keyboard plays, on any channel', near(g, 880), g); await key(0xc3, 5); await key(0x83, 72, 0); await wait(900); await key(0x93, 60, 100); await wait(400); g = await hear(); ok('a program change of the keyboard does nothing', near(g, 440), g); await key(0x93, 60, 0); await wait(900);
     await page.click('#lv-hold'); await wait(500); let h = await hear(); ok('a held note sounds: 440 Hz at C4', near(h, 440), h);
     await page.click('[data-tab=sound]'); await page.check('#lv-repeat'); await page.click('#lv-hold'); await wait(400);
     await page.locator('.pe-row:has(.pe-label:text-is("Transpose")) .pe-val').first().fill('12'); await page.keyboard.press('Enter'); await wait(600);
@@ -49,7 +53,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     // a setup with a split
     await page.evaluate(() => { const U = K2U, S = kf.state; kf.run('closeEditor'); let u = U.newSetup(200, 'Split', [200, 201]); u = U.set(u, 0, 'high', 59); u = U.set(u, 1, 'low', 60); S.objects = new Map([...S.objects, [u.hash, u]]); kf.setupEditor.open(u.hash); kf.live.follow(); });
     await shot('engine-8-setup'); await page.click('#lv-here'); await ready(); await page.click('#lv-hold'); await wait(400); h = await hear(); ok('a setup plays in the setup editor: 660 Hz on the right', near(h, 660), h); await page.click('#lv-hold');
-    await page.fill('#lv-note', 'C3'); await page.keyboard.press('Enter'); await wait(1200); await page.click('#lv-hold'); await wait(400); h = await hear(); ok('and 220 Hz on the left', near(h, 220), h); await shot('engine-9-setup-on'); await page.click('#lv-hold'); await page.click('#lv-here'); await page.fill('#lv-note', 'C4'); await page.keyboard.press('Enter');
+    await page.fill('#lv-note', 'C3'); await page.keyboard.press('Enter'); await wait(1200); await page.click('#lv-hold'); await wait(400); h = await hear(); ok('and 220 Hz on the left', near(h, 220), h); await page.click('#lv-hold'); await wait(900); await key(0x90, 60, 100); await wait(400); h = await hear(); ok('the MIDI keyboard plays the setup', near(h, 660), h); await key(0x80, 60, 0); await wait(900); await page.click('#lv-hold'); await shot('engine-9-setup-on'); await page.click('#lv-hold'); await page.click('#lv-here'); await page.fill('#lv-note', 'C4'); await page.keyboard.press('Enter');
+    await wait(900); await key(0x90, 60, 100); await wait(300); h = await hear(); ok('after Stop, the MIDI keyboard is silent', h.peak < .002, h);
     // the library
     await page.evaluate(d => kfNative.libraryScan(d), lib); await page.evaluate(() => kf.run('closeEditor')); await page.evaluate(() => kf.run('library')); await page.waitForSelector('#library tr[data-row]');
     const row = (name, file) => page.locator('#library tr[data-row]', { hasText: name }).filter({ hasText: file }).first();

@@ -83,6 +83,8 @@
         try { return await send(); } catch (e) { if (!worker) throw e; await ask('reset').catch(() => { }); have = nothing(); if (e.refused === undefined || !before) throw e; return send(); }   // the program memory was full
       },
       send(data) { if (worker) worker.postMessage({ job: 'midi', data: [...data] }); },
+      /** all keys go up, also those of a MIDI keyboard */
+      up() { if (worker) worker.postMessage({ job: 'up' }); },
       onFail(f) { onFail = f; },
       gaps: () => ctl ? Atomics.load(ctl, 2) : 0, state: () => ctl ? Atomics.load(ctl, 3) : 0
     };
