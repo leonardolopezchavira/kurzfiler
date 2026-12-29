@@ -7,6 +7,24 @@
   else root.K2E = factory(root.KRZ, root.K2O, root.K2X);
 })(typeof self !== 'undefined' ? self : this, function (K, O, X) {
   'use strict';
+  /** the necessary ROMs: what they are, and the usual names of their files */
+  const NEEDED = {
+    eng387_hi: ['Operating system 3.87, high', 'Kurzweil-Engine-387C-HI.dat'],
+    eng387_lo: ['Operating system 3.87, low', 'Kurzweil-Engine-387C-LO.dat'],
+    su6_hi: ['Setup ROM 6.0, high', 'K2VPhi,v,6,0.BIN'],
+    su6_lo: ['Setup ROM 6.0, low', 'K2VPlo,v,6,0.BIN'],
+    pcm1h: ['Sound ROM 1, high', 'k2m1h_25da__830106-01__=c=1991_yca__japan_9322_d.ide6ed.u38'],
+    pcm1l: ['Sound ROM 1, low', 'k2m1l_20fe__830107-01__=c=1991_yca__japan_9324_d.idb9a4.u43'],
+    pcm2h: ['Sound ROM 2, high', 'k2m2h_de34__830108-01__=c=1991_yca__japan_9324_d.id0000.u39'],
+    pcm2l: ['Sound ROM 2, low', 'k2m2l_1bdf__830109-01__=c=1991_yca__japan_9324_d.id836c.u44'],
+    pcm3h: ['Sound ROM 3, high', 'k2m3h_0e87__830110-01__=c=1991_yca__japan_9324_d.iddbfa.u40'],
+    pcm3l: ['Sound ROM 3, low', 'k2m3l_3cde__830111-01__=c=1991_yca__japan_9329_d.ide8b5.u46'],
+    pcm4h: ['Sound ROM 4, high', 'k2m4h_3f2d__830112-01__=c=1991_yca__japan_9324_d.iddbdb.u42'],
+    pcm4l: ['Sound ROM 4, low', 'k2m4l_2e6d__830113-01__=c=1991_yca__japan_9327_d.id3199.u47'],
+    fx: ['Effects processor', 'K2audio,v,4.BIN'],
+    lcd_font: ['Character set of the display', 'lm24014w_0101.bin']
+  };
+  const nameOf = n => NEEDED[n].join(': ');
   const SAMPLE_RAM = 0x2000000, ROOM = 0x2000000;   // the first word of the sample memory, and its size in words (64 MB)
   const SLOT = 599, NAME = 'KurzFiler';
   const TYPES = new Map([[K.T_SAMPLE, X.TYPE.SAMPLE], [K.T_KEYMAP, X.TYPE.KEYMAP], [K.T_EFFECT, X.TYPE.EFFECT], [K.T_PROGRAM, X.TYPE.PROGRAM]]);
@@ -63,13 +81,15 @@
       worker = new Worker('k2-engine.js'); worker.onerror = e => failed(e.message || 'its thread did not start');
       worker.onmessage = ({ data: m }) => { if (m.failed) return failed(m.failed); const w = waits.get(m.id); waits.delete(m.id); if (w) m.error ? w[1](Object.assign(new Error(m.error), { refused: m.refused })) : w[0](m.r); };
       const { set, missing } = await ask('open', { wasm: f.wasm, files: f.files, ctl: c, sound, rate: ctx.sampleRate }, f.files.map(d => d.buffer));
-      if (missing.length) { close(); return { missing }; }
+      if (missing.length) { close(); return { missing: missing.map(nameOf) }; }
       let ram = f.memory[set];
       if (!ram) { say('First start: the sound engine prepares its memory. This takes less than a minute, and only one time…'); ram = await ask('factory'); await files.keep(set, ram); }
       await ask('start', { ram });
       return { missing };
     }
     return {
+      /** the necessary ROM files, for the user */
+      needed: Object.keys(NEEDED).map(nameOf),
       /** Starts the engine. select: true to ask for the folder. Returns null if there is no folder, or { missing: the ROMs that are not in it } */
       start(select, say) {
         if (select && !starting) close();

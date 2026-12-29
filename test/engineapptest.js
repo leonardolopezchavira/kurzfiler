@@ -29,7 +29,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const choose = f => page.evaluate(() => 0).then(() => fs.writeFileSync(path.join(data, 'engine-settings.json'), JSON.stringify({ folder: f })));
     await page.evaluate(() => { kf.editor.open([...kf.state.objects.values()].find(o => o.typeName === 'Program').hash); kf.live.follow(); });
     await shot('engine-0-off'); await page.click('#lv-here'); await page.waitForSelector('#dlg[open]'); await shot('engine-1-roms');
-    ok('without ROM files, KurzFiler explains what it needs', (await page.textContent('#dlg')).includes('ROM files')); await page.click('#dlg-buttons button:has-text("Cancel")'); await wait(100);
+    ok('without ROM files, KurzFiler explains what it needs', (await page.textContent('#dlg')).includes('ROM files') && await page.locator('#dlg .ks-items li').count() === 14 && (await page.textContent('#dlg')).includes('K2VPhi,v,6,0.BIN')); await page.click('#dlg-buttons button:has-text("Cancel")'); await wait(100);
     ok('Cancel goes back', (await page.textContent('#lv-here')).startsWith('Hear on') && await page.isEnabled('#lv-here'));
     await choose(few); await page.click('#lv-here'); await page.waitForSelector('#dlg[open]'); await shot('engine-2-missing');
     ok('ROM files that are not in the folder are told', await page.locator('#dlg .ks-items li').count() === 13, await page.locator('#dlg .ks-items li').count()); await page.click('#dlg-buttons button:has-text("Cancel")'); await wait(100);

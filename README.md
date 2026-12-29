@@ -294,25 +294,50 @@ KurzFiler has a sound engine. It plays programs, keymaps and setups on your comp
 
 These 14 files are necessary:
 
-| ROM | Files | Size of each file |
+| ROM | Usual file name | Size |
 |---|---|---|
-| Operating system, version 3.87 | 2 (high and low) | 512 KB |
-| Setup ROM, version 6.0 | 2 (high and low) | 256 KB |
-| Sound ROM: parts 1, 2, 3 and 4 | 8 (high and low for each part) | 1 MB |
-| Effects processor | 1 | 64 KB |
-| Character set of the display | 1 | 1 KB |
+| Operating system 3.87, high | `Kurzweil-Engine-387C-HI.dat` | 512 KB |
+| Operating system 3.87, low | `Kurzweil-Engine-387C-LO.dat` | 512 KB |
+| Setup ROM 6.0, high | `K2VPhi,v,6,0.BIN` | 256 KB |
+| Setup ROM 6.0, low | `K2VPlo,v,6,0.BIN` | 256 KB |
+| Sound ROM 1, high | `k2m1h_25da__830106-01__=c=1991_yca__japan_9322_d.ide6ed.u38` | 1 MB |
+| Sound ROM 1, low | `k2m1l_20fe__830107-01__=c=1991_yca__japan_9324_d.idb9a4.u43` | 1 MB |
+| Sound ROM 2, high | `k2m2h_de34__830108-01__=c=1991_yca__japan_9324_d.id0000.u39` | 1 MB |
+| Sound ROM 2, low | `k2m2l_1bdf__830109-01__=c=1991_yca__japan_9324_d.id836c.u44` | 1 MB |
+| Sound ROM 3, high | `k2m3h_0e87__830110-01__=c=1991_yca__japan_9324_d.iddbfa.u40` | 1 MB |
+| Sound ROM 3, low | `k2m3l_3cde__830111-01__=c=1991_yca__japan_9329_d.ide8b5.u46` | 1 MB |
+| Sound ROM 4, high | `k2m4h_3f2d__830112-01__=c=1991_yca__japan_9324_d.iddbdb.u42` | 1 MB |
+| Sound ROM 4, low | `k2m4l_2e6d__830113-01__=c=1991_yca__japan_9327_d.id3199.u47` | 1 MB |
+| Effects processor | `K2audio,v,4.BIN` | 64 KB |
+| Character set of the display | `lm24014w_0101.bin` | 1 KB |
 
-As an alternative to setup ROM 6.0, you can use version 1.2, version 1.0 or K2VX 5.00. The setup ROM contains the built-in programs and keymaps. Thus, the built-in sounds are not the same with each version.
+These are the usual names of the files. You can use them to find the files. A file with a different name also operates, because KurzFiler examines the contents. The contents must be the same as in these ROM versions.
 
-These files are optional. They are necessary only for programs that use the sounds of these ROMs:
+As an alternative to setup ROM 6.0, you can use one of these pairs. The setup ROM contains the built-in programs and keymaps. Thus, the built-in sounds are not the same with each version.
 
-| ROM | Files | Size of each file |
+| ROM | Usual file name | Size |
 |---|---|---|
-| Orchestral ROM | 4 | 2 MB |
-| Contemporary ROM | 4 | 2 MB |
-| Setup ROM K2VX 5.00, necessary for the two ROMs above | 2 (high and low) | 512 KB |
+| Setup ROM 1.2, high | `k2j-k2rj_su_hi__v12ts_5e89__=c=_1993_yca.m27c1001.u5` | 128 KB |
+| Setup ROM 1.2, low | `k2j-k2rj_su_lo__v12ts_2f52__=c=_1993_yca.m27c1001.u2` | 128 KB |
+| Setup ROM 1.0, high | `kurzweil_k2000r_setup_rom_v1_0_HI.BIN` | 512 KB |
+| Setup ROM 1.0, low | `kurzweil_k2000r_setup_rom_v1_0_LO.BIN` | 512 KB |
+| Setup ROM K2VX 5.00, high | `K2VX SETUP HI V 5.00 676D.BIN` | 512 KB |
+| Setup ROM K2VX 5.00, low | `K2VX SETUP LO V 5.00 5E13.BIN` | 512 KB |
 
-Put all the files in one folder. Subfolders are permitted. The names of the files are not important, because KurzFiler examines the contents. The contents must be the same as in these ROM versions. If a necessary file is not in the folder, KurzFiler shows its name.
+These files are optional. They are necessary only for programs that use the sounds of these ROMs. The setup ROM K2VX 5.00 is also necessary for them.
+
+| ROM | Usual file name | Size |
+|---|---|---|
+| Orchestral ROM 1 | `k2xxrom1-1__830114-01n__2003kurzweil__0402.u1` | 2 MB |
+| Orchestral ROM 2 | `k2xxrom1-2__830115-01n__2003kurzweil__0402.u2` | 2 MB |
+| Orchestral ROM 3 | `k2xxrom1-3__830116-01n__2003kurzweil__0402.u3` | 2 MB |
+| Orchestral ROM 4 | `k2xxrom1-4__830117-01n__2003kurzweil__0402.u4` | 2 MB |
+| Contemporary ROM 1 | `k2xxrom2-1__830146-01n__2003kurzweil__0402.u1` | 2 MB |
+| Contemporary ROM 2 | `k2xxrom2-2__830147-01n__2003kurzweil__0402.u2` | 2 MB |
+| Contemporary ROM 3 | `k2xxrom2-3__830148-01n__2003kurzweil__0403.u3` | 2 MB |
+| Contemporary ROM 4 | `k2xxrom2-4__830134-01n__2003kurzweil__0402.u4` | 2 MB |
+
+Put all the files in one folder. Subfolders are permitted. If a necessary file is not in the folder, KurzFiler shows its name.
 
 Do these steps:
 

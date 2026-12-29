@@ -121,8 +121,8 @@
       }
     }
     const askForFolder = r => host.dialog('Sound Engine', `<p>The sound engine of KurzFiler plays programs, keymaps and setups on this ${F.computer}, without a K2000. It is the engine of K2000 Reborn, and it operates as a K2000 with 64 MB of sample memory.</p>
-      ${r ? `<p class="ks-error">The folder does not have these ROM files:</p>${list(r.missing)}` : `<p>It operates only with these ROM files of a K2000: the operating system 3.87 (2 files), the setup ROM 6.0 (2 files), the sound ROM (8 files), the effects processor (1 file) and the character set of the display (1 file). You can use the folder that you use for K2000 Reborn.</p>`}
-      <p class="hint">The names of the files are not important. KurzFiler only reads them. It does not come with ROM files.</p>`, [{ label: 'Cancel', cancel: true }, { label: 'Select Folder…', primary: true }]);
+      ${r ? `<p class="ks-error">The folder does not have these ROM files:</p>${list(r.missing)}` : `<p>It operates only with these ROM files of a K2000. You can use the folder that you use for K2000 Reborn.</p>${list(E.needed)}`}
+      <p class="hint">These are the usual names. A file with a different name also operates. KurzFiler only reads the files. It does not come with ROM files.</p>`, [{ label: 'Cancel', cancel: true }, { label: 'Select Folder…', primary: true }]);
     /** the user selects the ROM files again */
     async function engineSettings() {
       if (starting || !await askForFolder(null)) return;
