@@ -577,6 +577,7 @@ node test/setuptest.js
 node test/librarytest.js
 node test/platformtest.js
 node test/enginetest.js path/to/roms
+c++ -std=c++17 -O2 -Iengine/src test/chiptest.cpp engine/src/calvin/calvin.cpp -o chiptest && ./chiptest # a C++ compiler is necessary
 node test/engineapptest.js path/to/electron path/to/roms # Playwright for Node is necessary
 node test/editortest.js    # Playwright for Node is necessary
 node test/keymapeditortest.js # Playwright for Node is necessary

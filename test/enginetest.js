@@ -76,6 +76,21 @@ ok('a built-in keymap needs nothing', !a.load(program(300, 1), new Map()).length
 const long = mapOf(sine(200, 440, 4), sine(201, 660, 4), k1, k2, p1, p2); a.load(p1, long); a.e.midi([0xb0, 64, 127]); a.note(60, .2); ok('the pedal holds a note', peak(a.render(.2)) > .01); a.e.up(); a.render(1.5); ok('up() ends it too', peak(a.render(.2)) < 1e-3); a.load(program(300, 1), new Map());
 a.e.quietFor = 0; a.render(4); ok('silence is noticed, so that the engine can rest', a.e.quietFor > 3 * RATE, a.e.quietFor / RATE);
 a.e.midi([0x90, 60, 100]); a.render(8); ok('but not while a key is down', a.e.quietFor === 0); a.e.midi([0x80, 60, 64]);
+// a stereo sample: the left side is 440 Hz, the right side is 660 Hz. The K2000 starts the two voices with one order.
+{ const n = 22050, wav = Buffer.alloc(44 + 4 * n); wav.write('RIFF', 0); wav.writeUInt32LE(36 + 4 * n, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(2, 22); wav.writeUInt32LE(44100, 24); wav.writeUInt32LE(176400, 28); wav.writeUInt16LE(4, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(4 * n, 40);
+  for (let i = 0; i < n; i++) [440, 660].forEach((h, c) => wav.writeInt16LE(Math.round(20000 * Math.sin(2 * Math.PI * h * i / 44100)), 44 + 4 * i + 2 * c));
+  const s = K.parseAudio(new Uint8Array(wav), 'Stereo.wav').clone(), [k, stereo, second] = P.LAYER_FIELDS.keymap; s.hash = K.makeHash(200, K.T_SAMPLE); s.headers.forEach(h => { h.rootkey = 60; });
+  const p = P.set(P.set(P.set(P.newProgram(200, 'Stereo'), 0, k, 200), 0, stereo, 1), 0, second, 200);
+  a.load(p, mapOf(s, k1, p)); x = a.note(60).subarray(4800, 14400); const level = h => { let c = 0, d = 0; x.forEach((v, i) => { c += v * Math.cos(2 * Math.PI * h * i / RATE); d += v * Math.sin(2 * Math.PI * h * i / RATE); }); return 2 * Math.hypot(c, d) / x.length; };
+  ok('the two sides of a stereo sample sound', s.stereo && level(440) > .003 && level(660) > .003, [level(440), level(660)]); }
+// a portamento that goes through more than one key range of a keymap: program 40 of setup ROM 6.0, JR's Lead, starts from C8, the last note of program 199.
+// With an incorrect sample, C3 sounds at 294 Hz and not at 131 Hz.
+{ const select = id => { for (const b of X.selectProgram(0, id)) a.e.midi(b); a.render(1); }; select(199); a.note(108, .5); select(40);
+  if (/40 JR's Lead/.test(a.e._screen())) {
+    const level = f => { let c = 0, d = 0; x.forEach((v, i) => { const w = 1 - Math.cos(2 * Math.PI * i / x.length); c += w * v * Math.cos(2 * Math.PI * f * i / RATE); d += w * v * Math.sin(2 * Math.PI * f * i / RATE); }); return Math.hypot(c, d); };
+    const wrong = [48, 60, 72].filter(k => { a.e.midi([0x90, k, 100]); a.render(.6); x = a.render(.4); a.e.midi([0x80, k, 64]); const f = 440 * 2 ** ((k - 69) / 12); let good = 0, bad = 0; for (let h = 60; h < 1300; h += 2) if (Math.abs(h / f - Math.round(h / f)) * f < 12) good = Math.max(good, level(h)); else bad = Math.max(bad, level(h)); return bad > good / 5; });
+    ok('a portamento through different samples ends in tune', !wrong.length, wrong);
+  } }
 // setups
 let split = U.newSetup(200, 'Split', [200, 201]); split = U.set(split, 0, 'high', 59); split = U.set(split, 1, 'low', 60);
 ok('a setup loads', !a.load(split, file).length && a.e.inSetup); console.log(`       in ${Math.round(a.ms)} ms`);
